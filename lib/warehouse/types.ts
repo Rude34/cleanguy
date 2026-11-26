@@ -1,0 +1,15 @@
+export const STOCK_COLUMNS = ['Mechant','DepoKod','DepoAd','Kat','BolgeGrubu','BolgeTipi','Bolge','AdresTipi','Adres','SiparisNo','MalzemeSKU','MalzemeAd','MalzemeKategori','MalzemeAltKategori','Miktar','RezerveMiktar'] as const;
+export type StockRow = Record<(typeof STOCK_COLUMNS)[number], string> & { quantity: number; reserved: number };
+export type Address = { warehouse: string; address: string; floor: string; zone: string; rack: string; type: string; active: boolean; capacity?: number };
+export type Rule = { prefix: string; type: string; rack: string };
+export type Settings = { min: number; max: number; sellableOnly: boolean; excludeOperational: boolean; sameZone: boolean; rules: Rule[] };
+export const DEFAULT_SETTINGS: Settings = { min: 1, max: Number.MAX_SAFE_INTEGER, sellableOnly: true, excludeOperational: true, sameZone: false, rules: [] };
+export type Position = Address & { key: string; sku: string; name: string; merchant: string; quantity: number; reserved: number; area: string; group: string; classification: string };
+export type Occupancy = Address & { key: string; quantity: number; reserved: number; skus: number; classification: string };
+export type Plan = { id: string; priority: number; warehouse: string; sku: string; name: string; merchant: string; source: string; target: string; zone: string; rack: string; sourceFloor: string; targetFloor: string; sourceStock: number; targetStock: number; targetReportStock: number; reserved: number; moved: number; after: number; freed: number; capacity: string; proximity: string };
+export type Analysis = { total: number; reserved: number; uniqueSku: number; filled: Occupancy[]; empty: Address[] | null; knownActive: number; occupiedKnown: number; unknownAddresses: number; positions: Position[]; plans: Plan[]; candidates: number; freed: number; zones: { name: string; quantity: number }[]; warnings: string[]; rowCount: number };
+export const normalize = (value: unknown) => String(value ?? '').trim().toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z0-9]/g,'');
+export const addressKey = (warehouse: string, address: string) => JSON.stringify([warehouse.trim(), address.trim()]);
+export const floorOf = (address: string) => /^0?UR/i.test(address.trim()) ? 'Zemin' : address.trim().startsWith('0') ? 'KAT0' : 'Zemin';
+export const rackOf = (address: string) => address.trim().match(/^(0DZC-BLK|0DZC[1-4]|0[FGH][1-7]|0?UR\d+|DZC-\d+)(?=-|$)/i)?.[1]?.toUpperCase().replace(/^DZC-0+(?=\d)/,'DZC-') ?? '';
+export const typeOf = (address: string, fallback: string) => /^0DZC(?:[1-4]-|-BLK-)/i.test(address.trim()) ? 'Palet adresi' : /^(0[FGH][1-7]|0?UR\d+)-/i.test(address.trim()) ? 'Raf' : fallback;
