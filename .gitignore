@@ -20,8 +20,6 @@
 
 # production
 /build
-/bpc-management/dist/
-/public/bpc-management/
 /.data/
 
 # misc
