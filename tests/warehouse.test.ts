@@ -57,3 +57,39 @@ test('staff Excel fourth column is original target SKU stock, not cumulative or 
  const wb=readWorkbook(exportWorkbook(staffRows(a.plans)),'staff.xlsx');const grid=XLSX.utils.sheet_to_json(wb.Sheets.Rapor,{header:1});
  assert.deepEqual(grid[0],transferColumns.map(c=>c.label));assert.equal((grid[1] as unknown[])[3],20);assert.equal((grid[2] as unknown[])[3],20);assert.equal((grid[2] as unknown[])[1],3);
 });
+import { emptyAddresses } from '../lib/warehouse/availability';
+test('explicit zero addresses need no master, mixed stock is not empty and depots stay distinct',()=>{
+ const a=run([row('UR1-01',0),row('UR1-01',0,{MalzemeSKU:'OTHER'}),row('UR2-01',0),row('UR2-01',4,{MalzemeSKU:'OTHER'}),row('UR1-01',3,{DepoKod:'D2'})]);
+ const zero=emptyAddresses(a,[],false);assert.equal(zero.length,1);assert.equal(zero[0].warehouse,'D1');assert.equal(zero[0].address,'UR1-01');assert.equal(zero[0].quantity,0);assert.equal(zero[0].evidence,'Raporda 0 adet');
+ const masters=[addr('UR1-01'),addr('UR3-01'),addr('UR4-01',{active:false}),addr('UR5-01',{warehouse:'D3'})];
+ assert.equal(emptyAddresses(a,masters,false).length,1);assert.equal(emptyAddresses(a,masters,true).length,2);
+ const output=readWorkbook(exportWorkbook(zero.map(r=>({'Adres':r.address,'Stok adedi':r.quantity,'Tespit yöntemi':r.evidence}))),'zero.xlsx');assert.equal(output.Sheets.Rapor.B2.v,0);assert.equal(output.Sheets.Rapor.B2.t,'n');
+});
+import { inferredEmptyAddresses } from '../lib/warehouse/availability';
+test('inferred vacancies are internal same-series gaps only, never proven zero stock',()=>{
+ const a=run([row('DZC-1-01',3),row('DZC-1-03',4),row('DZC-1-3',2),row('0F1-01-1-1',1),row('0F1-01-1-3',1),row('DZC-1-02',9,{DepoKod:'D2'}),row('BPC-1',1),row('BPC-3',1)]);
+ const result=inferredEmptyAddresses(a);assert.equal(result.truncated,false);assert.deepEqual(result.rows.map(p=>[p.warehouse,p.address]),[['D1','DZC-1-2'],['D1','0F1-01-1-2']]);assert.ok(result.rows.every(p=>p.quantity==='Bilinmiyor'));
+ assert.equal(inferredEmptyAddresses(run([row('DZC-1-01',1),row('DZC-1-20000',1)])).rows.length,10000);
+});
+import {parseDT,dtDeadline,dtRemaining,siblingAddresses} from '../lib/warehouse/dt';
+test('DT dates use next day Turkey deadline, preserve missing dates and exclude virtual stock',()=>{
+ const h=['BPC','HB SKU','Stok','Tarih','Firma','Depo','Stok Tipi'];const r=(dt:string,date:unknown,type='Fiziksel Stok')=>[dt,'00123',5,date,'M1','D1',type];
+ const parsed=parseDT([h,r('DT001',46353),r('DTARZ1','30.11.2026'),r('DTOPS1',''),r('DT001',46353,'Sanal Stok'),r('BPC1',46353)]);assert.equal(parsed.length,3);assert.equal(parsed[0].date,'2026-11-27');assert.equal(new Date(dtDeadline(parsed[1].date,15)!).toISOString(),'2026-12-01T12:00:00.000Z');assert.equal(dtDeadline('',15),null);assert.equal(dtRemaining(dtDeadline('2026-11-30',15),Date.parse('2026-12-01T10:00:00Z')),'Kalan: 2 sa 0 dk');assert.match(dtRemaining(dtDeadline('2026-11-30',3),Date.parse('2026-12-01T10:00:00Z')),/Gecikti/);
+ const a=run([row('UR1-01',20),row('UR2-01',30,{Mechant:'OTHER'}),row('UR3-01',40,{DepoKod:'D2'}),row('DT001',10),row('BAD',5,{BolgeTipi:'Hasarlı'})]);assert.deepEqual(siblingAddresses(a,'00123','D1','M1').map(p=>p.address),['UR1-01']);
+});
+test('DT SKU lookup works without mandatory depot selection and optional filters retain ownership',()=>{
+ const a=run([row('UR1-01',20),row('UR2-01',30,{Mechant:'OTHER'}),row('UR3-01',40,{DepoKod:'D2'}),row('DT001',10),row('UR4-01',1,{MalzemeSKU:'OTHER-SKU'}),row('UR5-01',0)]);
+ const all=siblingAddresses(a,'00123');assert.equal(all.length,3);assert.deepEqual(all.map(p=>p.quantity),[40,30,20]);assert.equal(siblingAddresses(a,'00123','D1').length,2);assert.equal(siblingAddresses(a,'00123','D1','M1').length,1);assert.equal(siblingAddresses(a,'123').length,0);
+});
+import {dtSiblingColumns,dtSiblingCells} from '../lib/warehouse/dt-view';
+test('DT paired address columns keep numeric counts and blank missing siblings in Excel',()=>{
+ const siblings=siblingAddresses(run([row('0DZC4-10-10',10),row('DZC-3-120',20)]),'00123');const cols=dtSiblingColumns(2);assert.deepEqual(cols.slice(0,4).map(c=>c.label),['DT','SKU','Ürün adı','DT adedi']);assert.deepEqual(cols.slice(4,8).map(c=>c.label),['Kardeş Adresi 1','Kardeş adresi adeti 1','Kardeş Adresi 2','Kardeş adresi adeti 2']);
+ const cells=dtSiblingCells(siblings,true);assert.equal(cells.address1,'DZC-3-120');assert.equal(cells.stock1,20);assert.equal(cells.stock2,10);const wb=readWorkbook(exportWorkbook([Object.fromEntries(cols.map(c=>[c.label,cells[c.key]??'']))]),'dt.xlsx');assert.equal(wb.Sheets.Rapor.F2.t,'n');assert.equal(wb.Sheets.Rapor.F2.v,20);assert.equal(dtSiblingCells([],true).stock1,undefined);
+});
+import {parseTransfers,employeeSummary} from '../lib/warehouse/transfers';
+test('transfer parser retains repeated movements, dates and numeric counts; employee summary counts distinct days',()=>{
+ const headers=['Merchant','Depo_Adi','IslemTarihi','Saat','name','ProductSku','kaynak_adres_sepet','hedef_adres_sepet','Miktar','Kullanici'];
+ const r=['M','D','09.11.2026','00:12','Ürün','00123','DT001','UR1-01',3,'Test'];
+ const rows=parseTransfers([headers,r,r,[...r.slice(0,2),'10.11.2026',...r.slice(3)]]);assert.equal(rows.length,3);assert.equal(rows[0].sku,'00123');assert.equal(rows[0].date,'2026-11-09');const s=employeeSummary(rows)[0];assert.equal(s.quantity,9);assert.equal(s.lines,3);assert.equal(s.dayCount,2);assert.equal(s.skuCount,1);assert.equal(s.routeCount,1);
+ assert.throws(()=>parseTransfers([headers,[...r.slice(0,2),'31.11.2026',...r.slice(3)]]),/tarih/);assert.equal(employeeSummary(rows.filter(p=>p.date==='2026-11-10'))[0].quantity,3);
+});

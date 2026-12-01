@@ -1,3 +1,5 @@
+import { parseTransfers } from './transfers';
+import { parseDT } from './dt';
 import { analyze } from './analysis';
 import { exportWorkbook, parseAddresses, parseStock, readWorkbook, workbookMatrix } from './files';
 import type { Address, Settings, StockRow } from './types';
@@ -10,6 +12,8 @@ self.onmessage=(event:MessageEvent)=>{
     let result:unknown;
     if(action==='open') {book=readWorkbook(payload.buffer,payload.name);result=book.SheetNames;}
     else if(action==='stock') {if(!book)throw new Error('Önce dosya seçin.');const next=parseStock(workbookMatrix(book,payload.sheet));rows=next;book=null;result=analyze(rows,payload.addresses as Address[],payload.settings as Settings);}
+    else if(action==='transfers') {if(!book)throw new Error('Önce dosya seçin.');result=parseTransfers(workbookMatrix(book,payload.sheet));book=null;}
+    else if(action==='dt') {if(!book)throw new Error('Önce dosya seçin.');result=parseDT(workbookMatrix(book,payload.sheet),!!book.Workbook?.WBProps?.date1904);book=null;}
     else if(action==='addresses') {if(!book)throw new Error('Önce dosya seçin.');result=parseAddresses(workbookMatrix(book,payload.sheet));book=null;}
     else if(action==='analyze') result=analyze(rows,payload.addresses,payload.settings);
     else if(action==='export') {const buffer=exportWorkbook(payload.rows);self.postMessage({id,result:buffer},{transfer:[buffer]});return;}

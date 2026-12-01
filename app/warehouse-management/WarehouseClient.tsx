@@ -1,11 +1,17 @@
 'use client';
 import Link from 'next/link';
+import TransferPanel from './TransferPanel';
+import DTPanel from './DTPanel';
+import AddressAvailability from './AddressAvailability';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, rackOf, type Analysis } from '../../lib/warehouse/types';
 import { transferColumns, staffRows, matchesAddressGroup } from '../../lib/warehouse/consolidation';
 import DataTable, { type Column } from './DataTable';
 const columns:Column[]=[...transferColumns,{key:'sourceFloor',label:'Kaynak kat'},{key:'targetFloor',label:'Hedef kat'},{key:'warehouse',label:'Depo'},{key:'merchant',label:'Satıcı'}];
 export default function WarehouseClient(){
+ const [tab,setTab]=useState<'plans'|'addresses'|'dt'|'transfers'>('plans');
+ const [visited,setVisited]=useState({addresses:false,dt:false,transfers:false});
+ function selectTab(next:typeof tab){setTab(next);if(next!=='plans')setVisited(v=>({...v,[next]:true}));}
  const [analysis,setAnalysis]=useState<Analysis|null>(null);
  const [busy,setBusy]=useState('');const [error,setError]=useState('');const [filename,setFilename]=useState('');
  const [sheets,setSheets]=useState<string[]>([]);const [sheet,setSheet]=useState('');
@@ -31,10 +37,13 @@ export default function WarehouseClient(){
  const buffer=await request<ArrayBuffer>('export',{rows});const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download='stok-birlestirme.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(e){setError(e instanceof Error?e.message:'Excel oluşturulamadı.');}finally{setBusy('');}}
  return <div className="wm wm-consolidation"><main className="wm-main"><header className="wm-header"><Link href="/">CleanGuy Tech</Link><button onClick={async()=>{const r=await fetch('/api/warehouse/session',{method:'DELETE'});if(r.ok)location.reload();else setError('Oturum kapatılamadı.');}}>Çıkış yap</button></header><div className="wm-content">
- <h1>Birleştirme önerileri</h1><p>Aynı SKU ve satıcıya ait az stoklu adresleri çok stoklu adreslerde birleştirin. KAT0 ve Zemin arasında nakil yapılabilir.</p>
+ <nav className="wm-tabs" aria-label="Depo görünümleri"><button aria-pressed={tab==='plans'} onClick={()=>selectTab('plans')}>Birleştirme önerileri</button><button aria-pressed={tab==='addresses'} onClick={()=>selectTab('addresses')}>Boş adresler</button><button aria-pressed={tab==='dt'} onClick={()=>selectTab('dt')}>DT takip</button><button aria-pressed={tab==='transfers'} onClick={()=>selectTab('transfers')}>Transfer hareketleri</button></nav><h1>{tab==='plans'?'Birleştirme önerileri':tab==='dt'?'DT takip':tab==='transfers'?'Transfer hareketleri':'Boş adresler'}</h1>{tab==='plans'&&<p>Aynı SKU ve satıcıya ait az stoklu adresleri çok stoklu adreslerde birleştirin. KAT0 ve Zemin arasında nakil yapılabilir.</p>}
  <section className="wm-card"><h2>ZLX stok raporu</h2><label>Dosya seç<input aria-label="Dosya seç" type="file" accept=".xlsx,.xls,.csv" disabled={!!busy} onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);e.target.value='';}}/></label><p>{filename||'Rapor yalnızca tarayıcınızda işlenir; sunucuya gönderilmez.'}</p>{sheets.length>0&&<div><select aria-label="Çalışma sayfası" value={sheet} onChange={e=>setSheet(e.target.value)}>{sheets.map(s=><option key={s}>{s}</option>)}</select><button disabled={!!busy} onClick={()=>void chooseSheet()}>Analiz et</button></div>}</section>
  {busy&&<p role="status">{busy}</p>}{error&&<p role="alert" className="wm-error">{error}</p>}
- {analysis&&<><div className="wm-summary"><span>{analysis.rowCount.toLocaleString('tr-TR')} rapor satırı</span><span>{plans.length.toLocaleString('tr-TR')} nakil önerisi</span><span>{plans.reduce((n,p)=>n+p.moved,0).toLocaleString('tr-TR')} taşınacak adet</span><span>{plans.reduce((n,p)=>n+p.freed,0).toLocaleString('tr-TR')} boşalabilecek adres</span></div>
+ <div hidden={tab!=='transfers'}>{visited.transfers&&<TransferPanel/>}</div>
+ <div hidden={tab!=='dt'}>{visited.dt&&<DTPanel analysis={analysis} active={tab==='dt'}/>}</div>
+ <div hidden={tab!=='addresses'}>{visited.addresses&&<AddressAvailability key={filename+String(analysis?.rowCount??0)} analysis={analysis}/>}</div>
+ {tab==='plans'&&analysis&&<><div className="wm-summary"><span>{analysis.rowCount.toLocaleString('tr-TR')} rapor satırı</span><span>{plans.length.toLocaleString('tr-TR')} nakil önerisi</span><span>{plans.reduce((n,p)=>n+p.moved,0).toLocaleString('tr-TR')} taşınacak adet</span><span>{plans.reduce((n,p)=>n+p.freed,0).toLocaleString('tr-TR')} boşalabilecek adres</span></div>
  <div className="wm-filters"><label>Adres / SKU / ürün<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Ara…"/></label><label>Depo<select value={warehouse} onChange={e=>{setWarehouse(e.target.value);setAddressGroup('');}}><option value="">Tüm depolar</option>{[...new Set(analysis.plans.map(p=>p.warehouse))].map(v=><option key={v}>{v}</option>)}</select></label><label>Satıcı<select value={merchant} onChange={e=>{setMerchant(e.target.value);setAddressGroup('');}}><option value="">Tüm satıcılar</option>{[...new Set(analysis.plans.map(p=>p.merchant))].map(v=><option key={v}>{v}</option>)}</select></label><label>Kat (kaynak veya hedef)<select value={floor} onChange={e=>{setFloor(e.target.value);setAddressGroup('');}}><option value="">Tüm katlar</option><option>KAT0</option><option>Zemin</option></select></label><label>Adres grubu (kaynak veya hedef)<select value={addressGroup} onChange={e=>setAddressGroup(e.target.value)}><option value="">Tüm adres grupları</option>{groupOptions.map(g=><option key={g}>{g}</option>)}</select></label></div>
  {addressGroup&&<p>{addressGroup}: raporda {groupStock.addresses.toLocaleString('tr-TR')} dolu adres, {groupStock.quantity.toLocaleString('tr-TR')} adet stok. Listede yalnızca birleştirmeye uygun nakiller gösterilir; stok bulunması tek başına nakil önerisi oluşturmaz.</p>}
  <p>Rezerve stok bulunan kaynak adresler ve operasyon alanları hariçtir. Hedef adresin fiziksel kapasitesini nakil öncesinde kontrol edin. Rapor anlıktır; yeni işlem öncesinde güncel rapor yükleyin.</p>

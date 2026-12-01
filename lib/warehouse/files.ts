@@ -65,7 +65,7 @@ export function workbookMatrix(book:XLSX.WorkBook,sheet:string):Matrix {
   if(range.e.r>500000||range.e.c>255)throw new Error('Sayfa sınırı: en fazla 500.000 satır ve 256 sütun.');
   const matrix:Matrix=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:'',blankrows:true});
   const numericColumns=new Set<number>();
-  for(const row of matrix.slice(0,30)) row.forEach((v,c)=>{if(['miktar','rezervemiktar','kapasite'].includes(normalize(v)))numericColumns.add(c);});
+  for(const row of matrix.slice(0,30)) row.forEach((v,c)=>{if(['miktar','rezervemiktar','kapasite','stok','tarih'].includes(normalize(v)))numericColumns.add(c);});
   for(let r=0;r<matrix.length;r++) for(const c of numericColumns) {
     const cell=ws[XLSX.utils.encode_cell({r:r+range.s.r,c:c+range.s.c})];
     if(cell?.t==='n')matrix[r][c]=cell.v;
