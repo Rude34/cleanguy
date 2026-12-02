@@ -42,6 +42,7 @@ export function getAllGuidesMeta(): GuideMeta[] {
 }
 
 export function getGuideBySlug(slug: string) {
+  if (!getGuideSlugs().includes(slug)) return null;
   const fullPath = path.join(GUIDES_DIR, `${slug}.mdx`);
   if (!fs.existsSync(fullPath)) return null;
 

@@ -11,7 +11,7 @@ export function numberValue(value: unknown, label: string): number {
   if(!/^\d+(?:\.\d+)?$/.test(text)) throw new Error(`${label}: “${String(value).slice(0,35)}” geçerli bir miktar değil.`);
   const n=Number(text);if(!Number.isFinite(n)||n<0) throw new Error(`${label}: geçersiz miktar.`);return n;
 }
-function table(matrix:Matrix, required:string[]) {
+export function table(matrix:Matrix, required:string[]) {
   const rowIndex=matrix.slice(0,30).findIndex(row=>required.every(c=>row.some(v=>normalize(v)===normalize(c)||(c==='Mechant'&&normalize(v)==='merchant'))));
   if(rowIndex<0) throw new Error(`İlk 30 satırda gerekli sütunlar bulunamadı: ${required.join(', ')}. Doğru çalışma sayfasını seçin.`);
   const headers=matrix[rowIndex].map(normalize).map(h=>h==='merchant'?'mechant':h);
@@ -79,4 +79,10 @@ export function exportWorkbook(rows:Record<string,unknown>[],sheet='Rapor'):Arra
   ws['!cols']=Object.keys(rows[0]??{}).map(()=>({wch:24}));
   XLSX.utils.book_append_sheet(book,ws,sheet);
   return XLSX.write(book,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
+}
+
+export function exportReport(sheets:{name:string;rows:Record<string,unknown>[]}[]):ArrayBuffer{
+ const book=XLSX.utils.book_new();
+ for(const sheet of sheets){const ws=XLSX.utils.json_to_sheet(sheet.rows);ws['!cols']=Object.keys(sheet.rows[0]??{}).map(()=>({wch:24}));if(ws['!ref'])ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(book,ws,sheet.name);}
+ return XLSX.write(book,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
 }

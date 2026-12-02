@@ -62,14 +62,8 @@ test('explicit zero addresses need no master, mixed stock is not empty and depot
  const a=run([row('UR1-01',0),row('UR1-01',0,{MalzemeSKU:'OTHER'}),row('UR2-01',0),row('UR2-01',4,{MalzemeSKU:'OTHER'}),row('UR1-01',3,{DepoKod:'D2'})]);
  const zero=emptyAddresses(a,[],false);assert.equal(zero.length,1);assert.equal(zero[0].warehouse,'D1');assert.equal(zero[0].address,'UR1-01');assert.equal(zero[0].quantity,0);assert.equal(zero[0].evidence,'Raporda 0 adet');
  const masters=[addr('UR1-01'),addr('UR3-01'),addr('UR4-01',{active:false}),addr('UR5-01',{warehouse:'D3'})];
- assert.equal(emptyAddresses(a,masters,false).length,1);assert.equal(emptyAddresses(a,masters,true).length,2);
+ assert.equal(emptyAddresses(a,masters,false).length,0);assert.equal(emptyAddresses(a,masters,true).length,2);
  const output=readWorkbook(exportWorkbook(zero.map(r=>({'Adres':r.address,'Stok adedi':r.quantity,'Tespit yöntemi':r.evidence}))),'zero.xlsx');assert.equal(output.Sheets.Rapor.B2.v,0);assert.equal(output.Sheets.Rapor.B2.t,'n');
-});
-import { inferredEmptyAddresses } from '../lib/warehouse/availability';
-test('inferred vacancies are internal same-series gaps only, never proven zero stock',()=>{
- const a=run([row('DZC-1-01',3),row('DZC-1-03',4),row('DZC-1-3',2),row('0F1-01-1-1',1),row('0F1-01-1-3',1),row('DZC-1-02',9,{DepoKod:'D2'}),row('BPC-1',1),row('BPC-3',1)]);
- const result=inferredEmptyAddresses(a);assert.equal(result.truncated,false);assert.deepEqual(result.rows.map(p=>[p.warehouse,p.address]),[['D1','DZC-1-2'],['D1','0F1-01-1-2']]);assert.ok(result.rows.every(p=>p.quantity==='Bilinmiyor'));
- assert.equal(inferredEmptyAddresses(run([row('DZC-1-01',1),row('DZC-1-20000',1)])).rows.length,10000);
 });
 import {parseDT,dtDeadline,dtRemaining,siblingAddresses} from '../lib/warehouse/dt';
 test('DT dates use next day Turkey deadline, preserve missing dates and exclude virtual stock',()=>{
@@ -92,4 +86,126 @@ test('transfer parser retains repeated movements, dates and numeric counts; empl
  const r=['M','D','09.11.2026','00:12','Ürün','00123','DT001','UR1-01',3,'Test'];
  const rows=parseTransfers([headers,r,r,[...r.slice(0,2),'10.11.2026',...r.slice(3)]]);assert.equal(rows.length,3);assert.equal(rows[0].sku,'00123');assert.equal(rows[0].date,'2026-11-09');const s=employeeSummary(rows)[0];assert.equal(s.quantity,9);assert.equal(s.lines,3);assert.equal(s.dayCount,2);assert.equal(s.skuCount,1);assert.equal(s.routeCount,1);
  assert.throws(()=>parseTransfers([headers,[...r.slice(0,2),'31.11.2026',...r.slice(3)]]),/tarih/);assert.equal(employeeSummary(rows.filter(p=>p.date==='2026-11-10'))[0].quantity,3);
+});
+
+import {parseAddressPlan} from '../lib/warehouse/address-plan';
+test('real address plan defines vacancy universe and route metadata; absent numbers never invented',()=>{
+ const m=[['Adres','Kat','RotaSira','IkmalKaynagi','Zone','AdresSinifi','Kaynak'],['DZC-1-01','Zemin',2,1,'Alan','Palet','plan.xlsx'],['DZC-1-03','Zemin',1,0,'Alan','Raf','plan.xlsx']];
+ const plan=parseAddressPlan(m,'D1');const a=run([row('DZC-1-01',10),row('UNKNOWN',0)]);const empty=emptyAddresses(a,plan,true);assert.equal(empty.length,1);assert.equal(empty[0].address,'DZC-1-03');assert.equal(empty[0].route,1);assert.equal(empty[0].type,'Raf');assert.equal(emptyAddresses(a,plan,false).length,0);assert.throws(()=>parseAddressPlan(m,''),/deposunu/);
+});
+import savedDuzcePlan from '../lib/warehouse/duzce-address-plan.json';
+test('saved real Duzce plan supplies addresses automatically and never applies to another depot',()=>{
+ assert.equal(savedDuzcePlan.length,8047);assert.equal(new Set(savedDuzcePlan.map(p=>p.address)).size,8047);assert.ok(savedDuzcePlan.every(p=>p.warehouse==='8107'));
+ const first=savedDuzcePlan[0];const a=run([row(first.address,10,{DepoKod:'8107'})]);const empty=emptyAddresses(a,savedDuzcePlan,true);assert.equal(empty.length,8046);assert.ok(empty.every(p=>p.address!==first.address));assert.equal(emptyAddresses(run([row(first.address,10,{DepoKod:'OTHER'})]),savedDuzcePlan,true).length,0);
+});
+import {storageKind,compatibleStorage,type MergeMode} from '../lib/warehouse/merge-mode';
+test('rack and pallet modes replan before locking addresses, including directional mixed moves',()=>{
+ for(const address of ['0F1-01','0G7-01','0H2-01','UR4-01'])assert.equal(storageKind(address),'Raf');for(const address of ['0DZC1-01-01','0DZC-BLK-01','DZC-21-01'])assert.equal(storageKind(address),'Palet');
+ const data=[row('0F1-01',2),row('UR1-01',10),row('DZC-1-01',100),row('0DZC1-01-01',5)];
+ const rack=analyze(data,[],{...DEFAULT_SETTINGS,mergeMode:'rack'});assert.equal(rack.plans.length,1);assert.equal(rack.plans[0].target,'UR1-01');
+ const pallet=analyze(data,[],{...DEFAULT_SETTINGS,mergeMode:'pallet'});assert.equal(pallet.plans.length,1);assert.equal(pallet.plans[0].source,'0DZC1-01-01');
+ for(const mode of ['all','rack','pallet','mixed','rack-to-pallet','pallet-to-rack'] as MergeMode[]){const a=analyze(data,[],{...DEFAULT_SETTINGS,mergeMode:mode});assert.ok(a.plans.length>0);assert.ok(a.plans.every(p=>compatibleStorage(p.source,p.target,mode)&&p.sourceStock<p.targetReportStock));}
+});
+import {compatibleFloors,type FloorMode} from '../lib/warehouse/merge-mode';
+test('floor scopes replan same-SKU transfers and combine with rack/pallet rules',()=>{
+ const data=[row('0F1-01',2),row('UR1-01',10),row('0DZC1-01-01',100),row('DZC-1-01',5)];
+ for(const mode of ['all','same','cross','lower-to-ground','ground-to-lower'] as FloorMode[]){const a=analyze(data,[],{...DEFAULT_SETTINGS,floorMode:mode});assert.ok(a.plans.length>0);assert.ok(a.plans.every(p=>compatibleFloors(p.sourceFloor,p.targetFloor,mode)&&p.sourceStock<p.targetReportStock));}
+ const rack=analyze(data,[],{...DEFAULT_SETTINGS,floorMode:'cross',mergeMode:'rack'});assert.equal(rack.plans.length,1);assert.equal(rack.plans[0].source,'0F1-01');assert.equal(rack.plans[0].target,'UR1-01');
+ assert.equal(analyze([row('0F1-01',2),row('0F2-01',10)],[],{...DEFAULT_SETTINGS,floorMode:'cross'}).plans.length,0);
+ assert.equal(analyze([row('0F1-01',2),row('UR1-01',10,{MalzemeSKU:'OTHER'})],[],{...DEFAULT_SETTINGS,floorMode:'cross'}).plans.length,0);
+});
+import {detectReport} from '../lib/warehouse/report-detection';
+test('startup detects and validates report content independently of filename',()=>{
+ const stock=exportWorkbook([{...row('UR1-01',3),Miktar:3,RezerveMiktar:0}]);assert.equal(detectReport(stock,'anything.xlsx').kind,'stock');
+ const dt=exportWorkbook([{BPC:'DT001','HB SKU':'00123',Stok:3,Tarih:'01.12.2026',Firma:'M1',Depo:'D1','Stok Tipi':'Fiziksel Stok'}]);assert.equal(detectReport(dt,'anything.xlsx').kind,'dt');
+ const transfer=exportWorkbook([{Merchant:'M1',Depo_Adi:'D1',IslemTarihi:'01.12.2026',Saat:'12:00',name:'Ürün',ProductSku:'00123',kaynak_adres_sepet:'DT001',hedef_adres_sepet:'UR1-01',Miktar:3,Kullanici:'Test'}]);assert.equal(detectReport(transfer,'anything.xlsx').kind,'transfers');
+ assert.throws(()=>detectReport(exportWorkbook([{hello:'world'}]),'unknown.xlsx'),/tanınamadı/);
+ const invalid=exportWorkbook([{...row('UR1-01',3),Miktar:-3,RezerveMiktar:0}]);assert.throws(()=>detectReport(invalid,'bad.xlsx'),/negatif/);
+});
+import {reportFileError} from '../lib/warehouse/report-file';
+test('upload selection accepts batches up to three and rejects empty, oversized and wrong-format files',()=>{
+ assert.equal(reportFileError([{name:'STOK.XLSX',size:123}]),null);
+ assert.match(reportFileError([{name:'empty.xlsx',size:0}])!,/boş/);
+ assert.match(reportFileError([{name:'report.exe',size:10}])!,/Excel/);
+ assert.equal(reportFileError([{name:'a.xlsx',size:1},{name:'b.xlsx',size:1}]),null);
+ assert.match(reportFileError(Array.from({length:4},()=>({name:'a.xlsx',size:1})))!,/3 rapor/);
+ assert.equal(reportFileError([{name:'limit.csv',size:100*1024*1024}]),null);
+ assert.match(reportFileError([{name:'big.csv',size:100*1024*1024+1}])!,/100 MB/);
+});
+
+import {mergeReports,type SavedReport} from '../lib/warehouse/storage';
+test('report batches replace matching types, retain others and reject ambiguous batches',()=>{
+ const report=(kind:SavedReport['kind'],name:string):SavedReport=>({kind,file:new File(['data'],name),sheet:'Sheet1',savedAt:'2026-12-02'});
+ const stock=report('stock','old.xlsx'),dt=report('dt','dt.xlsx'),replacement=report('stock','new.xlsx'),transfers=report('transfers','transfer.xlsx');
+ assert.deepEqual(mergeReports([stock,dt],[replacement,transfers]),[dt,replacement,transfers]);
+ assert.throws(()=>mergeReports([stock],[replacement,stock]),/Aynı türde/);
+ assert.equal(stock.file.name,'old.xlsx');
+});
+
+import {dtSummary} from '../lib/warehouse/dt-summary';
+test('DT summary totals physical quantities and counts distinct DTs per prefix',()=>{
+ const cards=dtSummary([{dt:'DT001',quantity:10},{dt:'DT001',quantity:5},{dt:'DTARZ1',quantity:7},{dt:'DTOPS1',quantity:3}]);
+ assert.deepEqual(cards.map(c=>[c.quantity,c.count]),[[25,3],[15,1],[7,1],[3,1]]);
+ assert.deepEqual(dtSummary([]).map(c=>[c.quantity,c.count]),[[0,0],[0,0],[0,0],[0,0]]);
+});
+
+import {appendReportFiles} from '../lib/warehouse/report-file';
+import {BodyTooLarge,readLimitedJson} from '../lib/warehouse/request-body';
+test('report queue appends drops, deduplicates and preserves queue on overflow',()=>{
+ const file=(name:string)=>({name,size:10,lastModified:1});const a=file('zlx.xlsx'),b=file('dt.xlsx'),c=file('transfers.xlsx');
+ const queue=appendReportFiles(appendReportFiles([a],[b]),[c,a]);assert.deepEqual(queue,[a,b,c]);
+ assert.throws(()=>appendReportFiles(queue,[file('extra.xlsx')]),/3 rapor/);assert.equal(queue.length,3);
+});
+test('login body enforces actual bytes even without content length',async()=>{
+ assert.deepEqual(await readLimitedJson(new Request('https://example.com',{method:'POST',body:'{"password":"abc"}'})),{password:'abc'});
+ await assert.rejects(readLimitedJson(new Request('https://example.com',{method:'POST',body:'x'.repeat(4097)})),BodyTooLarge);
+ await assert.rejects(readLimitedJson(new Request('https://example.com',{method:'POST',body:'bad json'})),SyntaxError);
+});
+test('Excel exports formula-looking input as literal text',()=>{
+ const book=XLSX.read(exportWorkbook([{value:'=HYPERLINK("https://example.com")'}]),{type:'array',cellFormula:true});
+ assert.equal(book.Sheets.Rapor.A2.t,'s');assert.equal(book.Sheets.Rapor.A2.f,undefined);
+});
+
+import {getGuideBySlug} from '../text/lib/guides';
+test('guide lookup accepts only known local slugs',()=>{
+ for(const slug of ['../../outside','..\\outside','%2e%2e%2foutside','missing-guide'])assert.equal(getGuideBySlug(slug),null);
+});
+
+import {canonicalAddress,transferKind,periodRange,summarizeTeam,transferKinds} from '../lib/warehouse/team-report';
+import {exportReport} from '../lib/warehouse/files';
+test('team categories require storage destination and prioritize ARZ/OPS over DT',()=>{
+ const addresses=new Set(['0DZC4-10-10','UR1-01']);
+ const kind=(source:string,target='UR1-01')=>transferKind({source,target},addresses);
+ assert.equal(kind('DT001'),'receipt');assert.equal(kind('DTARZ001'),'returns');assert.equal(kind('DTOPS001'),'ops');
+ assert.equal(kind('0DZC4.10.10'),'internal');assert.equal(kind('UR1-01'),'other');
+ assert.equal(kind('DT001','DTARZ001'),'other');assert.equal(kind('UNKNOWN'),'other');assert.equal(kind('DT001','UNKNOWN'),'other');
+ assert.equal(canonicalAddress(' ur1.01 '),'UR1-01');
+});
+test('weekly report uses Monday through Sunday across year boundaries',()=>{
+ assert.deepEqual(periodRange('2026-11-15','week'),{from:'2026-11-09',to:'2026-11-15'});
+ assert.deepEqual(periodRange('2027-01-01','week'),{from:'2026-12-28',to:'2027-01-03'});
+ assert.deepEqual(periodRange('2026-12-02','day'),{from:'2026-12-02',to:'2026-12-02'});
+});
+test('team category, daily, employee and product totals reconcile with movement volume',()=>{
+ const base={id:'1',merchant:'M',depot:'D',date:'2026-11-09',time:'12:00',sku:'001',product:'Ürün',source:'DT1',target:'UR1-01',employee:'Ali'};
+ const rows=([{...base,kind:'receipt',quantity:10},{...base,kind:'returns',quantity:3},{...base,employee:'Ayşe',date:'2026-11-10',kind:'ops',quantity:7},{...base,kind:'internal',quantity:5},{...base,kind:'other',quantity:2}] as const).map(r=>({...r,category:transferKinds[r.kind]}));
+ const result=summarizeTeam(rows);assert.equal(result.quantity,27);assert.equal(result.lines,5);assert.equal(result.skuCount,1);
+ for(const list of [result.categories,result.employees,result.products,result.days])assert.equal(list.reduce((n,r)=>n+r.quantity,0),27);
+ const workbook=XLSX.read(exportReport([{name:'Özet',rows:[{Adet:result.quantity}]},{name:'Hareketler',rows}]),{type:'array'});
+ assert.deepEqual(workbook.SheetNames,['Özet','Hareketler']);assert.equal(workbook.Sheets['Özet'].A2.v,27);assert.equal(workbook.Sheets.Hareketler['!autofilter']?.ref!==undefined,true);
+});
+
+import {shiftOf,crewReport,crewTotals,parseAssignments,crewOf} from '../lib/warehouse/shifts';
+test('shift boundaries follow the report calendar day and half-open eight-hour windows',()=>{
+ assert.equal(shiftOf('00:00:00'),'00:00–08:00');assert.equal(shiftOf('07:59:59'),'00:00–08:00');assert.equal(shiftOf('8:00'),'08:00–16:00');assert.equal(shiftOf('15:59:59'),'08:00–16:00');assert.equal(shiftOf('16:00:00'),'16:00–00:00');assert.equal(shiftOf('23:59:59'),'16:00–00:00');
+});
+test('crew comparisons deduplicate DTs within groups while preserving product volume',()=>{
+ const base={id:'1',merchant:'M',depot:'D',date:'2026-12-02',time:'08:00',sku:'001',product:'Ürün',source:'DT001',target:'UR1-01',employee:'Ali',quantity:10,kind:'receipt' as const,category:transferKinds.receipt};
+ const rows=[base,{...base,sku:'002',time:'16:00'},{...base,employee:'Ayşe',time:'00:00'},{...base,employee:'Belirsiz',source:'DTARZ1',kind:'returns' as const,category:transferKinds.returns}];
+ const roles={Ali:'transport',Ayşe:'forklift'} as const;
+ const totals=crewTotals(rows,roles);assert.equal(totals[0].dtCount,1);assert.equal(totals[0].dtQuantity,20);assert.equal(totals[1].dtCount,1);assert.equal(totals[2].dtCount,1);
+ const daily=crewReport(rows,roles);assert.equal(daily.find(r=>r.crew==='Nakil ekibi')?.dtCount,1);
+ const shifts=crewReport(rows,roles,true);assert.equal(shifts.filter(r=>r.crew==='Nakil ekibi').length,2);assert.equal(shifts.find(r=>r.crew==='Forklift')?.date,'2026-12-02');
+ assert.equal(shifts.reduce((n,r)=>n+r.quantity,0),40);assert.equal(daily.reduce((n,r)=>n+r.quantity,0),40);
+ assert.equal(crewOf('Belirsiz',roles),'unassigned');assert.deepEqual(parseAssignments('{"Ali":"transport","Ayşe":"forklift","X":"invalid"}'),roles);assert.throws(()=>parseAssignments('[]'));
 });

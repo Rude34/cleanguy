@@ -1,8 +1,8 @@
 export const STOCK_COLUMNS = ['Mechant','DepoKod','DepoAd','Kat','BolgeGrubu','BolgeTipi','Bolge','AdresTipi','Adres','SiparisNo','MalzemeSKU','MalzemeAd','MalzemeKategori','MalzemeAltKategori','Miktar','RezerveMiktar'] as const;
 export type StockRow = Record<(typeof STOCK_COLUMNS)[number], string> & { quantity: number; reserved: number };
-export type Address = { warehouse: string; address: string; floor: string; zone: string; rack: string; type: string; active: boolean; capacity?: number };
+export type Address = { warehouse: string; address: string; floor: string; zone: string; rack: string; type: string; active: boolean; capacity?: number; route?: number; replenishment?: boolean; planSource?: string };
 export type Rule = { prefix: string; type: string; rack: string };
-export type Settings = { min: number; max: number; sellableOnly: boolean; excludeOperational: boolean; sameZone: boolean; rules: Rule[] };
+export type Settings = { floorMode?: import('./merge-mode').FloorMode; mergeMode?: import('./merge-mode').MergeMode; min: number; max: number; sellableOnly: boolean; excludeOperational: boolean; sameZone: boolean; rules: Rule[] };
 export const DEFAULT_SETTINGS: Settings = { min: 1, max: Number.MAX_SAFE_INTEGER, sellableOnly: true, excludeOperational: true, sameZone: false, rules: [] };
 export type Position = Address & { key: string; sku: string; name: string; merchant: string; quantity: number; reserved: number; area: string; group: string; classification: string };
 export type Occupancy = Address & { key: string; quantity: number; reserved: number; skus: number; classification: string };

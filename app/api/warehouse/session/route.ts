@@ -1,3 +1,4 @@
+import {BodyTooLarge,readLimitedJson} from '../../../../lib/warehouse/request-body';
 import { NextResponse } from 'next/server';
 import { configured, COOKIE, issueSession, passwordMatches } from '../../../../lib/warehouse/auth';
 export const runtime='nodejs';
@@ -10,9 +11,9 @@ export async function POST(request:Request) {
   const attempt=attempts.get(ip)??{count:0,until:now+15*60*1000};
   if(attempt.count>=10)return NextResponse.json({error:'Çok fazla deneme. 15 dakika sonra tekrar deneyin.'},{status:429});
   if(attempts.size>10000)return NextResponse.json({error:'Lütfen daha sonra deneyin.'},{status:429});
-  if(Number(request.headers.get('content-length')??0)>4096)return new NextResponse(null,{status:413});
-  let password:unknown;try{password=(await request.json()).password;}catch{return new NextResponse(null,{status:400});}
   attempt.count++;attempts.set(ip,attempt);
+  if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))return new NextResponse(null,{status:415});
+  let password:unknown;try{const body=await readLimitedJson(request);password=body&&typeof body==='object'?'password' in body?body.password:undefined:undefined;}catch(e){return new NextResponse(null,{status:e instanceof BodyTooLarge?413:400});}
   if(typeof password!=='string'||password.length>256||!passwordMatches(password))return NextResponse.json({error:'Erişim şifresi hatalı.'},{status:401});
   attempts.delete(ip);
   const response=NextResponse.json({ok:true},{headers:{'Cache-Control':'no-store'}});

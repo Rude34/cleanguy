@@ -52,10 +52,6 @@ Boş adresler için DepoKod ve Adres sütunlarını içeren tam adres listesi ge
 
 Raporda açıkça sıfır miktarla bulunan adresler, aynı depoda başka SKU/satıcıya ait pozitif stok yoksa tam adres listesi gerektirmeden gösterilir. Yinelenen sıfır satırlar tek adrese indirilir. Boş adres Excel çıktısı sayısal 0 stok adedini ve tespit yöntemini içerir. Raporda bulunmayan adresler için tam liste ve kapsam doğrulaması gereklidir.
 
-## Tahmini boş adresler
-
-Tam adres listesi olmadan, raporda gözlenen aynı depo ve adres önekinin son sayısal parçasındaki iç boşluklar aday olarak üretilir. Örneğin DZC-1-01 ile DZC-1-03 arasında DZC-1-02 önerilir. Kat, koridor veya raf seviyesi gibi önceki parçalar türetilmez, gözlenen sınırların dışına çıkılmaz. Bilinen stoklu veya sıfır stoklu numaralar aday olmaz. En fazla 10.000 aday üretilir ve sınıra ulaşıldığında eksik kapsam uyarısı gösterilir. Bu liste fiziksel adres envanteri değildir; gerçek stok Bilinmiyor olarak gösterilir. Tahmini boş adresler Excel'i aynı filtreler ve açık tahmin etiketiyle indirilir.
-
 ## DT takip
 
 DT stok detay raporu ayrı yüklenir: BPC, HB SKU, Stok, Tarih, Firma, Depo, Stok Tipi zorunludur. DT00, DTARZ ve DTOPS önekleri izlenir; yalnızca pozitif fiziksel stok kullanılır. Sanal stok sayılmaz. Satırların tarih/durum ayrımı korunur. Excel tarih seri sayıları (1904 dahil) ve gün.ay.yıl / ISO tarihler desteklenir.
@@ -77,3 +73,76 @@ Transfer raporu bağımsız sekmeden yüklenir; ZLX gerekmez. Gerekli başlıkla
 ## Arayüz ve kaynak kullanımı
 
 Sekmeler ilk ziyaretlerinde başlatılır; yüklenen raporlar sekmeler arasında geçerken korunur. DT sayacı yalnızca DT sekmesi ve tarayıcı görünürken güncellenir. Transfer aramaları yazı girişini engellememek için ertelenmiş filtre değerleri kullanır. Tablolarda 25/50/100 satır seçimi, ilk/son sayfa kontrolleri, sıralama erişilebilirliği ve kaydırma sırasında sabit başlıklar bulunur. Excel çıktısı sayfa boyutundan bağımsızdır.
+
+
+## Gerçek adres planı
+
+Numara aralığından tahmini adres üretimi kaldırıldı. Boş adresler sekmesinde Düzce Depo - Kat Bazlı Stok Kontrol.xlsx doğrudan yüklenebilir. Adres_Plani otomatik seçilir; diğer sekmelerdeki geçmiş Bos_Adresler, doluluk ve satış sonuçları güncel veri olarak alınmaz. Plan DepoKod içermediğinden tek depolu ZLX'e bağlanır; çok depolu raporda depo seçilmelidir. Adres, Kat, RotaSira ve IkmalKaynagi zorunludur. Zone, AdresSinifi ve Kaynak korunur. Nokta/tire farkı normalize edilir; numaralardan yeni adres üretilmez. Çelişen plan tekrarları reddedilir.
+
+Kapsam doğrulandıktan sonra pozitif stoklu adresler aktif plandan çıkarılır. Liste rota sırasındadır; Excel'de rota, adres sınıfı ve ikmal/toplama ayrımı bulunur. Planlı adres ve plan dışında kalan stoklu adres sayıları gösterilir. Tam plan yüklüyken plan dışındaki sıfır stok satırları da boş adres listesine girmez. Plan ve ZLX raporları kullanıcı tarafından güncel tutulmalıdır. Yeni stok raporu önceki adres yüklemesini sıfırlar.
+
+
+## Günlük kullanım: yalnızca ZLX
+
+Kullanıcının sağladığı Adres_Plani sekmesinden 8.047 gerçek Düzce adresi uygulamaya kaydedildi. Plan yalnızca DepoKod 8107 için otomatik kullanılır. Giriş doğrulanınca sunucu sayfasından istemciye aktarılır; public klasöründe sunulmaz. Günlük işlemde tam kapsamlı ZLX yüklemek yeterlidir; numara tahmini yapılmaz. Başka depolara bu plan uygulanmaz. Adres planını değiştir bölümü isteğe bağlıdır. Mevcut planın fiziksel düzenle eşleşmesi ve ZLX'in bütün depo alanlarını/satıcıları kapsaması gerekir. Plan güncelliği stok raporundan öğrenilemez. Gönderilen Excel'in diğer sekmeleri, SKU/satış/çalışan verileri uygulamaya gömülmemiştir.
+
+## Raf / palet birleştirme
+
+Birleştirme türü Tümü, Raf → Raf, Palet → Palet, Raf ↔ Palet, yalnız Raf → Palet veya yalnız Palet → Raf olarak seçilebilir. 0F, 0G, 0H, UR ile başlayan adresler raf; diğerleri palet kabul edilir. Operasyon alanları için mevcut dışlama kuralları korunur. Seçim, tamamlanmış önerileri gizlemek yerine analiz motorunda kaynak-hedef uyumunu belirler; örneğin en büyük stok palet olsa da raf modunda raf hedefi yeniden seçilir. Kaynak miktarı hedefin başlangıç stokundan küçük olmalıdır; rezervasyon ve kapasite kuralları değişmez. Excel'e filtrelenmiş öneriler ve kaynak/hedef türleri yazılır. Yeniden analiz sürerken indirme kapalıdır.
+
+## Kat kapsamı
+
+Birleştirme önerileri Tümü, Aynı kat içinde, Katlar arası (KAT0 ↔ Zemin), yalnız KAT0 → Zemin ve yalnız Zemin → KAT0 olarak yeniden hesaplanabilir. Sadece her iki katta ortak SKU ve aynı stok sahibi bulunan uygun kaynak/hedef çiftleri önerilir. Kat kapsamı raf/palet moduyla birlikte uygulanır; azdan çoğa, rezervasyon ve kapasite kuralları korunur. Kaynak/hedef katları Excel çıktısına da eklenir, dosya adı kat kapsamını içerir. Her kapsam alternatif bir nakil planıdır; farklı kapsamların çıktıları üst üste uygulanmamalı, yapılan nakiller sonrası yeni ZLX kullanılmalıdır.
+
+## Başlangıç ekranı ve kalıcı raporlar
+
+Giriş sonrası rapor seçim ekranı açılır. Dosya içeriğinden ZLX/DT/transfer türü ve çalışma sayfası tanınır, ilgili parser ile doğrulanır ve IndexedDB'ye kaydedilir. Sonra ilgili sekme açılır. Her tür için yalnız son rapor tutulur; yeni rapor aynı türün öncekinin yerini tek işlemde alır. Tanınmayan, bozuk, birden fazla rapor içeren veya kaydedilemeyen dosya önceki kaydı değiştirmez. Sekme içinde rapor yükleme alanı yoktur; Raporlar / Yeni dosya yükle düğmesi başlangıca döner.
+
+Tarayıcı yeniden açıldığında kayıtlı raporlar başlangıçta listelenir ve kullanıcı seçimiyle işlenir. DT sekmesi için varsa kayıtlı ZLX de yüklenir. Rapor türleri birbirinin üzerine yazılmaz. Kayıtlar cihaz/tarayıcı profiline özeldir, sunucuya gönderilmez; site verilerini temizlemek veya tarayıcı depolamasının silinmesi kayıtları kaldırır. Gösterilen kayıt zamanı dosyanın rapor tarihi değildir. Önceki bellekte tutma açıklamaları yalnız analiz sonuçları için geçerlidir; artık giriş dosyaları kalıcıdır. Depo ekranından çıkmak veya oturumu kapatmak kayıtlı dosyaları silmez.
+
+## Yeni yükleme ekranı
+
+Açık lavanta zemin ve beyaz kart düzeni; klavyeyle kullanılabilir sürükle-bırak / dosya seçme alanı, seçilen dosya adı-boyutu, kaldırma ve ayrı yükleme düğmesi bulunur. Dosya seçmek tek başına yükleme başlatmaz. İşlem aşamaları gerçek durum metinleriyle gösterilir; sahte yüzde kullanılmaz. Kayıtlı üç rapor türü ayrı kartlarda sunulur. Mobil ekranda kartlar tek sütuna iner ve azaltılmış hareket tercihi desteklenir.
+
+Boş/yanlış formatlı/100 MB üstü dosya ve üçten fazla dosya seçimi reddedilir, geçersiz seçim önceki bekleyen dosyayı temizler. Çift yükleme engellenir, worker başlatma hatası yakalanır, sayfa kapanınca worker sonlandırılır. Alan dışına bırakılan dosya tarayıcıyı dosyaya yönlendirmez. Görsel tasarımın tarayıcı doğrulaması, yerel sunucu başlatma onay incelemesindeki kullanım limiti nedeniyle bu tur tamamlanamadı.
+
+
+## Çoklu rapor ve analiz görünümü
+
+ZLX, DT stok detay ve transfer raporları aynı seçimde veya sürükle-bırak işlemiyle yüklenebilir (en fazla üç dosya, dosya başına 100 MB). Her dosya sırayla worker üzerinde tanınır. Aynı türden iki dosya reddedilir; bütün dosyalar doğrulanınca tek IndexedDB transaction ile kaydedilir. Herhangi bir dosya veya kayıt hatasında eski raporlar korunur. ZLX seçildiyse birleştirme, aksi durumda ilk seçilen raporun ekranı açılır; diğer raporlara sekmelerden erişilir.
+
+Analiz ekranı tek üst menü, kompakt rapor göstergeleri, ikonlu sekmeler, lavanta/beyaz tema ve metrik kartları kullanır. Uzun açıklamalar açılır bilgi alanlarına taşındı. Birleştirme ekranında depo/satıcı filtreleri ve tablo sütunları kaldırıldı; analiz motorundaki stok sahibi ayrımı korunur. Farklı stok sahipleri içeren Excel çıktısına karışıklığı önlemek için depo/satıcı sütunları eklenir.
+
+
+## Sadeleştirilmiş analiz panelleri
+
+Transfer ekranında depo/satıcı seçimleri ve döküm/Excel sütunları kaldırıldı; rapordaki hareketler çalışan, tarih, ürün ve adres filtreleriyle incelenir. Boş adreslerde kullanıcıya adres planı değiştirme alanı sunulmaz, kayıtlı gerçek plan kullanılır. Boş adresler ve düşük stok ayrı sekmelerdedir; filtreler korunur, düşük stok sınırı yalnız ilgili sekmede görünür ve her sekme kendi Excel çıktısını indirir.
+
+DT takibindeki dört özet kartı toplam nakillenecek ürün adedi ile DT00, DTARZ ve DTOPS ürün adetlerini gösterir. Her kartta benzersiz DT sayısı ayrıca verilir. Kartlar tablodaki filtrelenmiş fiziksel stok satırlarından hesaplanır; aynı DT'nin farklı SKU satırları DT sayısını artırmaz.
+
+
+## DT sadeleştirme, eklemeli yükleme ve çalışan detayı
+
+DT takibindeki firma/depo seçimleri kaldırıldı; son süre ertesi gün Türkiye saatiyle 15:00 olarak sabittir. Depo logosu /warehouse-management adresine gider. Dosya seçimleri mevcut kuyruğa eklenir, aynı dosyanın tekrar bırakılması çoğaltmaz; üç dosya sınırı aşılırsa önceki kuyruk korunur.
+
+Transfer çalışan özetindeki İncele düğmesi filtreleri değiştirmeden çalışan detayını açar. Detayda adet/satır/SKU/aktif gün kartları, günlük adet grafiği, nakil rotaları, hareket dökümü ve çalışana özel Excel çıktısı yer alır. Mevcut tarih/adres/ürün filtreleri detaya da uygulanır. Gösterilen miktarlar iş hacmidir, mesafe/çalışma süresi olmadan verimlilik puanı hesaplanmaz.
+
+
+## Nakil ekibi raporu
+
+Transfer hareketleriyle aynı ayrıştırılmış raporu kullanan ayrı bir üst sekmedir; ikinci kez dosya yüklemek veya ayrıştırmak gerekmez. Günlük, Pazartesi–Pazar haftalık ve özel tarih aralığı seçilebilir. İlk görünüm rapordaki son günün haftasıdır. Çoklu çalışan seçimi, SKU/ürün araması ve nakil türü filtresi bütün detaylara ve Excel'e uygulanır.
+
+DTARZ → kayıtlı depolama adresi iade, DTOPS → kayıtlı depolama adresi Alt-Kat-Sum, diğer DT → kayıtlı depolama adresi mal kabul olarak sınıflandırılır. Plandaki iki farklı depolama adresi arasındaki hareket depo içi taşımadır. Nokta/tire ve büyük/küçük harf farklılıkları normalize edilir. Operasyon hedefleri, aynı adres ve bilinmeyen adresler Diğer / kontrol gerekli sınıfında kalır. Varsayılan toplam yalnız dört nakil türünü kapsar; diğer hareketler ayrıca seçilebilir. Nakil türü kartları dönem/ekip/ürün kapsamının dağılımını gösterir; üst özet ve detay tabloları seçili türe göre güncellenir.
+
+Yönetici Excel'i altı sayfadan oluşur: Yönetici Özeti (kaynak, dönem, filtreler ve kapsam notları), Nakil Türleri, Günlük Özet, Çalışanlar, Ürünler, Hareketler. Sayısal değerler sayısal hücrelerdir. Tarih ve saat hareket dökümünde korunur. Raporda bulunmayan günler için sıfır işlem veya tam hafta kapsamı varsayılmaz. Dosyalar arası tarihsel birleştirme yapılmaz; tüm haftayı içeren rapor yüklenmelidir. Çalışan detayındaki nakil rotaları artık her hareketi kendi tarih/saat/SKU bilgisiyle gösterir; farklı zamanlardaki hareketler birleştirilmez.
+
+Gerçek 9–15 Kasım transfer örneği kontrolü: 55.847 satır ve 399.438 hareket adedi korunur. Kayıtlı planla sınıflandırmada mal kabul 220.311, iade 2.335, Alt-Kat-Sum 3.065, depo içi 15.146, diğer 158.581 adet bulunur. Dört nakil türünün toplamı 240.857 adettir. Bunlar raporun tüm çalışanlarına aittir; ekibin gerçek kapsamı çalışan filtresiyle belirlenir.
+
+
+## Nakil / forklift ve vardiya karşılaştırması
+
+Nakil ekibi raporundaki çalışan seçimi artık her kişiyi Nakil ekibi, Forklift veya Atanmamış olarak ayırır. Bir kişi tek role atanır; atamalar aynı tarayıcıda localStorage ile saklanır ve yeni raporlarda aynı çalışan adıyla eşleşir. Atanmamış kayıtlar kaybolmaz, ayrı grupta gösterilir. Bu atamalar raporun tamamına uygulanır; kişinin günlere göre rol değişimi otomatik çıkarılmaz.
+
+Vardiyalar rapordaki yerel saate göre [00:00,08:00), [08:00,16:00), [16:00,24:00) şeklindedir. Gece 00:00–08:00 kaydın takvim günündedir; önceki güne kaydırılmaz. Nakil ekibinin gece hareketi varsa silinmez, kontrol notuyla gösterilir. Ekip karşılaştırması seçili dönem/ürün/tür/vardiya için tüm ekipleri yan yana verir. Detay ekip filtresi ürün, çalışan ve hareket dökümlerine uygulanır; karşılaştırma tablolarında iki ekip korunur.
+
+DT sayısı yalnız adrese içeri nakil olarak sınıflandırılmış hareketlerin kaynak DT kimliklerinin (depo ve stok sahibiyle birlikte) benzersiz sayısıdır. Aynı DT bir ekibin dönem toplamında bir kez sayılır, fakat farklı ekip/vardiya/günlerde işlem gördüyse her grubun kendi sayımında bulunabilir; DT sayıları toplanamaz. Bu rapor DT'nin tamamen boşaltıldığını kanıtlamaz. Ürün adetleri hareket hacmi olarak toplanır. Yönetici Excel'ine Ekip Günlük ve Ekip Vardiya sayfaları, ekip atamaları ve sayım notları eklenmiştir; hareket sayfasında ekip ve vardiya da yer alır.

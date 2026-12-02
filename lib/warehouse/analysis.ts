@@ -1,3 +1,4 @@
+import { compatibleStorage, compatibleFloors } from './merge-mode';
 import { addressKey, normalize, rackOf, floorOf, typeOf, type Address, type Analysis, type Occupancy, type Plan, type Position, type Settings, type StockRow } from './types';
 
 // All identities include the warehouse. Merchant stock is never mixed in a transfer.
@@ -63,7 +64,7 @@ export function analyze(rows: StockRow[], addresses: Address[], settings: Settin
       if(minimumIndex===smallest.length)break;
       const free=target.capacity===undefined?Infinity:target.capacity-occupied.get(target.key)!.quantity;
       if(free<smallest[minimumIndex].quantity)continue;
-      const sources=movable.filter(p=>p.key!==target.key&&p.quantity<target.quantity&&!used.has(p.key))
+      const sources=movable.filter(p=>compatibleFloors(p.floor,target.floor,settings.floorMode)&&compatibleStorage(p.address,target.address,settings.mergeMode)&&p.key!==target.key&&p.quantity<target.quantity&&!used.has(p.key))
         .sort((a,b)=>a.quantity-b.quantity||Number(b.zone===target.zone)-Number(a.zone===target.zone)||Number(b.rack===target.rack)-Number(a.rack===target.rack)||a.address.localeCompare(b.address));
       let targetQuantity=target.quantity;
       let addressQuantity=occupied.get(target.key)!.quantity;
