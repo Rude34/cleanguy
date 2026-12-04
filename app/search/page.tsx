@@ -17,9 +17,10 @@ type IndexedItem = {
   path: string;
 };
 
-export default function SearchPage({ searchParams }: { searchParams: { q?: string } }) {
+export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
   const tools = getAllTools();
-  const defaultQuery = searchParams.q?.trim() ?? "";
+  const { q } = await searchParams;
+  const defaultQuery = (Array.isArray(q) ? q[0] : q)?.trim() ?? "";
 
   const index: IndexedItem[] = [
     ...guides.map((g) => ({
