@@ -1,6 +1,6 @@
-import {addDays,defaultSettings,monday,today,shifts,shiftTypes,validDate,type State,type Week,type Employee,type Leave,type Weekend,type Overtime,type Settings} from './model';
+import {addDays,defaultSettings,monday,today,shifts,shiftTypes,validDate,seedState,type State,type Week,type Employee,type Leave,type Weekend,type Overtime,type Settings} from './model';
 import {conflicts,coverage,nextWeek,proposeLeaves,proposeWeekend} from './planning';
-export type Command={type:'employee'|'week'|'approve'|'generate'|'recalculate'|'leave'|'removeLeave'|'weekend'|'removeWeekend'|'autoLeaves'|'autoWeekend'|'overtime'|'settings';value:unknown;reason:string};
+export type Command={type:'quickSave'|'employee'|'week'|'approve'|'generate'|'recalculate'|'leave'|'removeLeave'|'weekend'|'removeWeekend'|'autoLeaves'|'autoWeekend'|'overtime'|'settings';value:unknown;reason:string};
 function assert(ok:unknown,message:string):asserts ok{if(!ok)throw Error(message);}
 const text=(v:unknown,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
 const time=(v:unknown)=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -18,12 +18,30 @@ export function validateState(s:State){
 }
 function replace<T extends {id:string}>(rows:T[],value:T){return [...rows.filter(r=>r.id!==value.id),value];}
 export function applyCommand(state:State,command:Command):{state:State;warnings:string[]}{
- assert(command&&text(command.reason,500),'Değişiklik nedeni gerekli (en fazla 500 karakter).');
+ assert(command&&(command.type==='quickSave'||text(command.reason,500)),'Değişiklik nedeni gerekli (en fazla 500 karakter).');
  const s=structuredClone(state),warnings:string[]=[];const value=command.value;
  const active=(id:string)=>assert(s.employees.some(e=>e.id===id&&e.active),'Pasif veya bilinmeyen personel planlanamaz.');
  const weekDate=()=>{assert(validDate(value)&&monday(value)===value,'Geçerli pazartesi tarihi gerekli.');return value;};
  const saveWeek=(w:Week)=>{s.weeks=[...s.weeks.filter(old=>old.week!==w.week),w];for(const future of s.weeks)if(future.week>w.week&&future.status==='draft')future.stale=true;};
  switch(command.type){
+ case 'quickSave':{
+  const v=value as {week:string;assignments:Week['assignments'];leaves:{employeeId:string;date:string}[]};
+  assert(v&&validDate(v.week)&&monday(v.week)===v.week&&v.assignments&&Array.isArray(v.leaves),'Geçersiz haftalık plan.');
+  if(!s.employees.length)s.employees=seedState().employees;
+  for(const k of shifts){assert(Array.isArray(v.assignments[k]),'Geçersiz vardiya.');v.assignments[k].forEach(active);}
+  const ids=new Set(s.employees.filter(e=>e.active).map(e=>e.id));
+  const end=addDays(v.week,6);
+  for(const l of v.leaves)assert(l&&ids.has(l.employeeId)&&validDate(l.date)&&l.date>=v.week&&l.date<=end,'İzin seçilen haftada olmalı.');
+  const old=s.weeks.find(w=>w.week===v.week);
+  saveWeek({week:v.week,assignments:v.assignments,status:old?.status??'draft',partial:old?.partial??false,note:old?.note??'',stale:false});
+  s.leaves=s.leaves.filter(l=>!ids.has(l.employeeId)||l.date<v.week||l.date>end);
+  s.leaves.push(...v.leaves.map(l=>({...l,id:`leave-${l.employeeId}-${l.date}`,reason:'İzin',manual:true})));
+  s.weekends=s.weekends.filter(w=>w.week!==v.week||!ids.has(w.employeeId));
+  for(const shift of shifts)for(const employeeId of v.assignments[shift])for(const date of [addDays(v.week,5),end]){
+   if(!v.leaves.some(l=>l.employeeId===employeeId&&l.date===date))s.weekends.push({id:`weekend-${employeeId}-${date}`,week:v.week,date,shift,employeeId});
+  }
+  break;
+ }
  case 'employee':{const e=value as Employee;assert(e&&identifier(e.id),'Geçersiz personel.');s.employees=replace(s.employees,e);break;}
  case 'week':{const w=value as Week;assert(w&&validDate(w.week),'Geçersiz hafta.');const old=s.weeks.find(x=>x.week===w.week);assert(w.status==='draft'||old?.status==='approved','Yeni hafta doğrudan onaylanamaz.');shifts.flatMap(k=>w.assignments[k]).forEach(active);const prev=s.weeks.find(p=>p.week===addDays(w.week,-7));if(prev&&!prev.partial){const same=(a:string[],b:string[])=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());if(!same(w.assignments.morning,prev.assignments.evening)||!w.assignments.evening.includes(prev.assignments.night[0])||!prev.assignments.morning.includes(w.assignments.night[0]))warnings.push('Manuel değişiklik haftalık geçiş düzeninden farklı. Sonraki taslaklar yeniden hesaplanmalı.');}saveWeek({...w,status:old?.status==='approved'?'approved':'draft',stale:false});if(old?.status==='approved')warnings.push('Onaylı haftada açık manuel düzeltme yapıldı; önceki kayıt denetim günlüğünde saklanır.');break;}
  case 'generate':{const date=weekDate();const p=nextWeek(s,date);saveWeek(p.plan);warnings.push(...p.warnings);break;}

@@ -86,3 +86,19 @@ test('same-origin check supports public proxy host but rejects foreign/missing o
  assert.equal(sameOrigin(new Request('http://localhost:3000',{headers:{host:'cleanguy.tech',origin:'https://evil.example','x-forwarded-proto':'https'}})),false);
  assert.equal(sameOrigin(new Request('http://localhost:3000',{headers:{host:'cleanguy.tech'}})),false);
 });
+
+test('quick save stores shifts and leave days together without a reason',()=>{
+ const s=seedState();const week='2026-12-07';
+ const result=applyCommand(s,{type:'quickSave',reason:'',value:{week,assignments:s.weeks[2].assignments,leaves:[{employeeId:'operator-1',date:'2026-12-12'}]}}).state;
+ assert.equal(result.revision,1);assert.equal(result.leaves.length,1);
+ assert.equal(result.weekends.length,9);
+ assert.ok(!result.weekends.some(w=>w.employeeId==='operator-1'&&w.date==='2026-12-12'));
+ assert.deepEqual(result.weeks.slice(0,2),s.weeks.slice(0,2));
+ assert.throws(()=>applyCommand(s,{type:'quickSave',reason:'',value:{week,assignments:s.weeks[2].assignments,leaves:[{employeeId:'operator-1',date:'2026-12-20'}]}}),/haftada/);
+});
+test('quick save initializes only the roster and selected week on an empty database',()=>{
+ const s=seedState();const assignments=s.weeks[2].assignments;s.employees=[];s.weeks=[];
+ const result=applyCommand(s,{type:'quickSave',reason:'',value:{week:'2026-12-07',assignments,leaves:[]}}).state;
+ assert.equal(result.employees.length,5);assert.equal(result.weeks.length,1);
+ assert.equal(s.employees.length,0);
+});
