@@ -1,3 +1,4 @@
+import {matchAlt,parseAlt} from './alt-sum';
 import { parseAddressPlan } from './address-plan';
 import { parseTransfers } from './transfers';
 import { parseDT } from './dt';
@@ -13,6 +14,7 @@ self.onmessage=(event:MessageEvent)=>{
   try {
     let result:unknown;
     if(action==='detect') result=detectReport(payload.buffer,payload.name);
+    else if(action==='alt')result=matchAlt(parseAlt(workbookMatrix(readWorkbook(payload.buffer,payload.name),payload.sheet)),rows);
     else if(action==='open') {book=readWorkbook(payload.buffer,payload.name);result=book.SheetNames;}
     else if(action==='stock') {if(!book)throw new Error('Önce dosya seçin.');const next=parseStock(workbookMatrix(book,payload.sheet));rows=next;book=null;result=analyze(rows,payload.addresses as Address[],payload.settings as Settings);}
     else if(action==='transfers') {if(!book)throw new Error('Önce dosya seçin.');result=parseTransfers(workbookMatrix(book,payload.sheet));book=null;}

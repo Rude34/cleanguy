@@ -128,7 +128,7 @@ test('upload selection accepts batches up to three and rejects empty, oversized 
  assert.match(reportFileError([{name:'empty.xlsx',size:0}])!,/boş/);
  assert.match(reportFileError([{name:'report.exe',size:10}])!,/Excel/);
  assert.equal(reportFileError([{name:'a.xlsx',size:1},{name:'b.xlsx',size:1}]),null);
- assert.match(reportFileError(Array.from({length:4},()=>({name:'a.xlsx',size:1})))!,/3 rapor/);
+ assert.match(reportFileError(Array.from({length:5},()=>({name:'a.xlsx',size:1})))!,/4 rapor/);
  assert.equal(reportFileError([{name:'limit.csv',size:100*1024*1024}]),null);
  assert.match(reportFileError([{name:'big.csv',size:100*1024*1024+1}])!,/100 MB/);
 });
@@ -154,7 +154,7 @@ import {BodyTooLarge,readLimitedJson} from '../lib/warehouse/request-body';
 test('report queue appends drops, deduplicates and preserves queue on overflow',()=>{
  const file=(name:string)=>({name,size:10,lastModified:1});const a=file('zlx.xlsx'),b=file('dt.xlsx'),c=file('transfers.xlsx');
  const queue=appendReportFiles(appendReportFiles([a],[b]),[c,a]);assert.deepEqual(queue,[a,b,c]);
- assert.throws(()=>appendReportFiles(queue,[file('extra.xlsx')]),/3 rapor/);assert.equal(queue.length,3);
+ assert.throws(()=>appendReportFiles(queue,[file('extra.xlsx'),file('fifth.xlsx')]),/4 rapor/);assert.equal(queue.length,3);
 });
 test('login body enforces actual bytes even without content length',async()=>{
  assert.deepEqual(await readLimitedJson(new Request('https://example.com',{method:'POST',body:'{"password":"abc"}'})),{password:'abc'});
@@ -208,4 +208,82 @@ test('crew comparisons deduplicate DTs within groups while preserving product vo
  const shifts=crewReport(rows,roles,true);assert.equal(shifts.filter(r=>r.crew==='Nakil ekibi').length,2);assert.equal(shifts.find(r=>r.crew==='Forklift')?.date,'2026-12-02');
  assert.equal(shifts.reduce((n,r)=>n+r.quantity,0),40);assert.equal(daily.reduce((n,r)=>n+r.quantity,0),40);
  assert.equal(crewOf('Belirsiz',roles),'unassigned');assert.deepEqual(parseAssignments('{"Ali":"transport","Ayşe":"forklift","X":"invalid"}'),roles);assert.throws(()=>parseAssignments('[]'));
+});
+
+import {parseAlt,matchAlt} from '../lib/warehouse/alt-sum';
+import {evaluate,altSheets} from '../lib/warehouse/alt-result';
+const altData={Lokasyon:'Alt-Kat-Sum','HB SKU':'00123',Barkod:'00001',Açıklama:'Şampuan',Zone:'Bakım',Durum:'Aktif','Stok Tipi':'Fiziksel Stok',Stok:3};
+function altTest(name='Şampuan'){
+ const book=readWorkbook(exportWorkbook([{...altData,Açıklama:name}]),'alt.xlsx');
+ return matchAlt(parseAlt(workbookMatrix(book,book.SheetNames[0])),[row('UR1-01',15),row('DZC-2-10',5)])[0];
+}
+test('Alt-Kat-Sum stock detail is separate from DT, preserves SKU and virtual quantities',()=>{
+ const file=exportWorkbook([altData,{...altData,Stok:2},{...altData,'Stok Tipi':'Sanal Stok',Stok:4},{...altData,Lokasyon:'KAYIP'}]);
+ assert.equal(detectReport(file,'stok.xlsx').kind,'alt');
+ assert.equal(detectReport(exportWorkbook([{...altData,BPC:'DT001',Tarih:'2026-12-12',Firma:'F',Depo:'D'}]),'dt.xlsx').kind,'dt');
+ const book=readWorkbook(file,'stok.xlsx');
+ const items=parseAlt(workbookMatrix(book,book.SheetNames[0]));
+ assert.equal(items.length,1);assert.equal(items[0].physical,5);assert.equal(items[0].virtual,4);
+ const [p]=matchAlt(items,['Alt-Kat-Sum','KAYIP','DEPO-HASARLI','DTARZ1','OPS','BPC1','SHP00001','UR1-01','UR1-01'].map(a=>row(a,3)));
+ assert.deepEqual(p.addresses,[{address:'UR1-01',stock:6}]);
+ const r=evaluate(p,{answer:'Evet'});
+ assert.equal(r.suggestions.get('Denkleştirilebilir'),5);assert.equal(r.suggestions.get('Manuel Kontrol'),4);
+});
+test('ZLX addresses alone do not imply transfer or loss, and decisions replace each other',()=>{
+ const p=altTest();
+ assert.equal(evaluate(p).summary,'Karar bekliyor · 3');
+ assert.equal(evaluate(p,{answer:'Evet'}).summary,'Denkleştirilebilir · 3');
+ const partial=evaluate(p,{answer:'Evet',quantity:2});
+ assert.equal(partial.balance,2);assert.equal(partial.suggestions.get('Karar bekliyor'),1);
+ const done=evaluate(p,{answer:'Hayır'});
+ assert.equal(done.summary,'DEPO-HASARLI · 3');assert.equal(done.balance,0);
+ const book=XLSX.read(exportReport(altSheets([done])),{type:'array'});
+ assert.equal(book.Sheets['ZLX adresleri'].B2.v,'UR1-01');
+ assert.equal(book.Sheets['ZLX adresleri'].C2.v,15);
+ assert.equal(book.Sheets['ZLX adresleri'].C3.v,5);
+ assert.equal(book.Sheets['Alt-Kat-Sum'].J2.v,'Hayır');
+});
+test('Only an explicit negative decision triggers classification, including without a sibling',()=>{
+ for(const [name,action] of [['Matkap','KAYIP'],['Toz deterjan','DEPO-HASARLI'],['Ürün','Manuel Kontrol'],['Elektronik sıvı sabun','Manuel Kontrol']]){
+  const p={...altTest(name),addresses:[],virtual:2};
+  const r=evaluate(p,{answer:'Hayır'});
+  assert.equal(r.suggestions.get(action),action==='Manuel Kontrol'?5:3);
+  assert.equal(r.balance,0);
+  assert.equal(evaluate(p).suggestions.get('Karar bekliyor'),3);
+ }
+});
+
+test('Paper and health products suggest damage only after a negative decision',()=>{
+ for(const name of ['PEÇETE','Sofra Peçetesi','Islak Mendil','Yara Bandı','Sağlık Ürünleri','Tıbbi Maske']){
+  const p=altTest(name);
+  assert.equal(evaluate(p,{answer:'Hayır'}).summary,'DEPO-HASARLI · 3');
+  assert.equal(evaluate(p,{answer:'Evet'}).summary,'Denkleştirilebilir · 3');
+ }
+ const generic=altTest('Ürün');
+ assert.equal(evaluate({...generic,zone:'SAĞLIK'},{answer:'Hayır'}).summary,'DEPO-HASARLI · 3');
+ assert.equal(evaluate({...generic,category:'Kağıt Peçete'},{answer:'Hayır'}).summary,'DEPO-HASARLI · 3');
+ assert.equal(evaluate(altTest('Peçetelik'),{answer:'Hayır'}).summary,'Manuel Kontrol · 3');
+});
+
+import {summarizeDaily,dailyDocument} from '../lib/warehouse/daily-report';
+test('daily report sums quantities by source, isolates dates and shifts, counts unique SKUs',()=>{
+ const date='2026-12-12';
+ const move=(source:string,quantity:number,time='08:00',sku='A')=>({
+  id:source,source,target:'UR1-01',date,time,sku,quantity,employee:'Test',product:'Ürün',merchant:'M',depot:'D'
+ });
+ const items=[move('dt001',12),move('DTOPS1',3),move('DTARZ1',7,'15:59','B'),move('DT002',4,'16:00'),
+  move('DT99',20),move('UR2',40),{...move('DT001',80),date:'2026-12-11'}, {...move('UR3',99),target:'DT001'}];
+ const addresses=new Set(['UR1-01','UR2']);
+ const report=summarizeDaily(items,date,'08:00–16:00',addresses);
+ assert.deepEqual(report.groups.map(g=>g.quantity),[12,3,7,40]);
+ assert.equal(report.skuCount,2);assert.equal(report.total,62);
+ assert.equal(summarizeDaily(items,date,'',addresses).total,66);
+ assert.equal(summarizeDaily(items,date,'00:00–08:00',addresses).total,0);
+ const doc=dailyDocument(report,date,'08:00–16:00','Raflar boşaltıldı.\n\n- Sayım tamamlandı.');
+ assert.deepEqual(doc.tasks,['Raflar boşaltıldı.','Sayım tamamlandı.']);
+ assert.match(doc.text,/12 Aralık 2026/);assert.match(doc.text,/Toplam 62 adet/);
+ const onlyInternal=summarizeDaily([move('UR2',40),move('UR1.01',8),move('OPS',12),{...move('UR2',9),target:'DT001'}],date,'',addresses);
+ assert.equal(onlyInternal.total,40);
+ assert.equal(onlyInternal.movements.length,1);
+ assert.match(dailyDocument(onlyInternal,date,'','').text,/Depo içi yapılan transfer — 40 adet/);
 });

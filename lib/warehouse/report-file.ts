@@ -1,5 +1,5 @@
 export function reportFileError(files:ReadonlyArray<{name:string;size:number}>):string|null{
- if(!files.length||files.length>3)return 'Birlikte en fazla 3 rapor seçebilirsiniz (ZLX, DT ve transfer).';
+ if(!files.length||files.length>4)return 'Birlikte en fazla 4 rapor seçebilirsiniz (ZLX, Alt-Kat-Sum, DT ve transfer).';
  for(const file of files){
  if(!/\.(xlsx|xls|csv)$/i.test(file.name))return `${file.name}: Excel veya CSV dosyası seçin.`;
  if(file.size===0)return `${file.name}: Seçtiğin dosya boş.`;
