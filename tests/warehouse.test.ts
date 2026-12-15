@@ -142,7 +142,7 @@ test('report batches replace matching types, retain others and reject ambiguous 
  assert.equal(stock.file.name,'old.xlsx');
 });
 
-import {dtSummary} from '../lib/warehouse/dt-summary';
+import {dtSummary,dtPeriodsFor,dtNotice} from '../lib/warehouse/dt-summary';
 test('DT summary totals physical quantities and counts distinct DTs per prefix',()=>{
  const cards=dtSummary([{dt:'DT001',quantity:10},{dt:'DT001',quantity:5},{dt:'DTARZ1',quantity:7},{dt:'DTOPS1',quantity:3}]);
  assert.deepEqual(cards.map(c=>[c.quantity,c.count]),[[25,3],[15,1],[7,1],[3,1]]);
@@ -325,4 +325,23 @@ test('formatted serial dates survive detection and import with both Excel epochs
   assert.match(result.issues[0],/Satır 6:.*bad/);
  }
  assert.throws(()=>parseTransfers([transferHeader,transferLine(60)]),/geçersiz işlem tarihi.*60/);
+});
+
+test('DT deadline filters use Istanbul calendar days and keep overdue today visible until midnight',()=>{
+ const item=(date:string)=>({dt:'DT001',quantity:2,due:dtDeadline(date,15)??0});
+ const rows=['2026-12-13','2026-12-14','2026-12-15','2026-12-16',''].map(item);
+ const groups=dtPeriodsFor(rows,Date.parse('2026-12-15T20:59:59Z'));
+ assert.deepEqual([groups.past,groups.today,groups.tomorrow,groups.future,groups.unknown],rows.map(r=>[r]));
+ assert.equal(dtNotice(groups),'');
+ assert.equal(dtPeriodsFor(rows,Date.parse('2026-12-15T21:00:00Z')).today[0],rows[2]);
+ const notice=(dates:string[])=>dtNotice(dtPeriodsFor(dates.map(item),Date.parse('2026-12-15T09:00:00Z')));
+ assert.equal(notice(['2026-12-15']),'Bugün DT yok.');
+ assert.equal(notice(['2026-12-13']),'Bugün ve ileri tarihlerde adetli DT yok.');
+ assert.match(notice(['']),/eksik/);
+});
+test('DT handles month-first days over 12 and reports zero physical stock without rejecting the workbook',()=>{
+ const headers=['BPC','HB SKU','Stok','Tarih','Firma','Depo','Stok Tipi'];
+ const r=['DT001','SKU',2,'12/14/2026','M','D','Fiziksel Stok'];
+ assert.equal(parseDT([headers,r])[0].date,'2026-12-14');
+ assert.deepEqual(parseDT([headers,[...r.slice(0,2),0,...r.slice(3)]]),[]);
 });

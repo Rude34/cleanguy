@@ -159,3 +159,8 @@
 .wm details.transfer-issues{display:block}
 .wm .transfer-issues summary{cursor:pointer}
 .wm .transfer-issues td{white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}
+
+.dt-periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px;margin:18px 0}
+.dt-periods button{display:grid;gap:6px;text-align:left;padding:14px 16px;background:white;color:var(--wm-ink);border:1px solid var(--wm-line);border-radius:10px;font-variant-numeric:tabular-nums}
+.dt-periods button span+span{font-size:12px;color:var(--wm-muted)}
+.dt-periods button[aria-pressed=true]{border-color:var(--hb-orange);background:var(--wm-soft);color:var(--wm-accent)}
