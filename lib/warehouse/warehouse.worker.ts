@@ -1,6 +1,6 @@
 import {matchAlt,parseAlt} from './alt-sum';
 import { parseAddressPlan } from './address-plan';
-import { parseTransfers } from './transfers';
+import { readTransfers } from './transfers';
 import { parseDT } from './dt';
 import { analyze } from './analysis';
 import { exportReport, exportWorkbook, parseAddresses, parseStock, readWorkbook, workbookMatrix } from './files';
@@ -17,7 +17,7 @@ self.onmessage=(event:MessageEvent)=>{
     else if(action==='alt')result=matchAlt(parseAlt(workbookMatrix(readWorkbook(payload.buffer,payload.name),payload.sheet)),rows);
     else if(action==='open') {book=readWorkbook(payload.buffer,payload.name);result=book.SheetNames;}
     else if(action==='stock') {if(!book)throw new Error('Önce dosya seçin.');const next=parseStock(workbookMatrix(book,payload.sheet));rows=next;book=null;result=analyze(rows,payload.addresses as Address[],payload.settings as Settings);}
-    else if(action==='transfers') {if(!book)throw new Error('Önce dosya seçin.');result=parseTransfers(workbookMatrix(book,payload.sheet));book=null;}
+    else if(action==='transfers') {if(!book)throw new Error('Önce dosya seçin.');result=readTransfers(workbookMatrix(book,payload.sheet),book,payload.sheet);book=null;}
     else if(action==='dt') {if(!book)throw new Error('Önce dosya seçin.');result=parseDT(workbookMatrix(book,payload.sheet),!!book.Workbook?.WBProps?.date1904);book=null;}
     else if(action==='address-plan') {if(!book)throw new Error('Önce dosya seçin.');result=parseAddressPlan(workbookMatrix(book,payload.sheet),payload.warehouse);book=null;}
     else if(action==='addresses') {if(!book)throw new Error('Önce dosya seçin.');result=parseAddresses(workbookMatrix(book,payload.sheet));book=null;}

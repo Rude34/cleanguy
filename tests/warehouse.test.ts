@@ -80,7 +80,7 @@ test('DT paired address columns keep numeric counts and blank missing siblings i
  const siblings=siblingAddresses(run([row('0DZC4-10-10',10),row('DZC-3-120',20)]),'00123');const cols=dtSiblingColumns(2);assert.deepEqual(cols.slice(0,4).map(c=>c.label),['DT','SKU','Ürün adı','DT adedi']);assert.deepEqual(cols.slice(4,8).map(c=>c.label),['Kardeş Adresi 1','Kardeş adresi adeti 1','Kardeş Adresi 2','Kardeş adresi adeti 2']);
  const cells=dtSiblingCells(siblings,true);assert.equal(cells.address1,'DZC-3-120');assert.equal(cells.stock1,20);assert.equal(cells.stock2,10);const wb=readWorkbook(exportWorkbook([Object.fromEntries(cols.map(c=>[c.label,cells[c.key]??'']))]),'dt.xlsx');assert.equal(wb.Sheets.Rapor.F2.t,'n');assert.equal(wb.Sheets.Rapor.F2.v,20);assert.equal(dtSiblingCells([],true).stock1,undefined);
 });
-import {parseTransfers,employeeSummary} from '../lib/warehouse/transfers';
+import {parseTransfers,employeeSummary,readTransfers} from '../lib/warehouse/transfers';
 test('transfer parser retains repeated movements, dates and numeric counts; employee summary counts distinct days',()=>{
  const headers=['Merchant','Depo_Adi','IslemTarihi','Saat','name','ProductSku','kaynak_adres_sepet','hedef_adres_sepet','Miktar','Kullanici'];
  const r=['M','D','09.11.2026','00:12','Ürün','00123','DT001','UR1-01',3,'Test'];
@@ -286,4 +286,43 @@ test('daily report sums quantities by source, isolates dates and shifts, counts 
  assert.equal(onlyInternal.total,40);
  assert.equal(onlyInternal.movements.length,1);
  assert.match(dailyDocument(onlyInternal,date,'','').text,/Depo içi yapılan transfer — 40 adet/);
+});
+
+const transferHeader=['Merchant','Depo_Adi','IslemTarihi','Saat','name','ProductSku','kaynak_adres_sepet','hedef_adres_sepet','Miktar','Kullanici'];
+const transferLine=(date:unknown,time:unknown='08:05')=>['M','D',date,time,'Ürün','00123','DT001','UR1-01',3,'Test'];
+test('transfer dates prefer month-first, infer a legacy slash order and validate leap days',()=>{
+ const dates=(...values:string[])=>parseTransfers([transferHeader,...values.map(v=>transferLine(v))]).map(r=>r.date);
+ assert.deepEqual(dates('12/14/2026','14/12/2026','14.12.2026','2026-12-14'),Array(4).fill('2026-12-14'));
+ assert.deepEqual(dates('01/02/2026'),['2026-01-02']);
+ assert.deepEqual(dates('01/02/2026','14/12/2026'),['2026-02-01','2026-12-14']);
+ assert.deepEqual(dates('14/12/2026','01/02/2026','12/14/2026'),['2026-12-14','2026-01-02','2026-12-14']);
+ assert.deepEqual(dates('02/29/2024','29.02.2024'),['2024-02-29','2024-02-29']);
+ assert.throws(()=>dates('02/29/2026'),/Satır 2: geçersiz işlem tarihi.*02\/29\/2026/);
+});
+test('transfer import preserves valid rows around a bad Excel row and reports raw values',()=>{
+ const matrix=[transferHeader,...Array.from({length:649},()=>transferLine('12/14/2026')),transferLine(' 02/30/2026 '),transferLine('2026-12-15','00:05'),transferLine('2026-12-15','25:01')];
+ const result=readTransfers(matrix);
+ assert.equal(result.rows.length,650);
+ assert.equal(result.rows.at(-1)?.time,'00:05');
+ assert.match(result.issues[0],/Satır 651: geçersiz işlem tarihi.*" 02\/30\/2026 "/);
+ assert.match(result.issues[1],/Satır 653: geçersiz saat.*25:01/);
+ assert.equal(employeeSummary(result.rows)[0].quantity,1950);
+});
+test('formatted serial dates survive detection and import with both Excel epochs and no timezone conversion',()=>{
+ for(const date1904 of [false,true]){
+  const book=XLSX.utils.book_new();
+  book.Workbook={WBProps:{date1904}};
+  const serial=46342-(date1904?1462:0);
+  const ws=XLSX.utils.aoa_to_sheet([]);
+  XLSX.utils.sheet_add_aoa(ws,[transferHeader,transferLine(serial+0.99,0.5),transferLine('bad'),transferLine('11/17/2026','23:59')],{origin:'B4'});
+  ws.D5.z='m/d/yy';ws.E5.z='hh:mm';
+  XLSX.utils.book_append_sheet(book,ws,'Transfer');
+  const buffer=XLSX.write(book,{type:'array',bookType:'xlsx'});
+  assert.equal(detectReport(buffer,'rapor.xlsx').skipped,1);
+  const loaded=readWorkbook(buffer,'rapor.xlsx');
+  const result=readTransfers(workbookMatrix(loaded,'Transfer'),loaded,'Transfer');
+  assert.deepEqual(result.rows.map(r=>[r.date,r.time]),[['2026-11-16','12:00'],['2026-11-17','23:59']]);
+  assert.match(result.issues[0],/Satır 6:.*bad/);
+ }
+ assert.throws(()=>parseTransfers([transferHeader,transferLine(60)]),/geçersiz işlem tarihi.*60/);
 });

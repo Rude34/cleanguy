@@ -155,3 +155,7 @@
 .wm-login .wm-private{margin-top:22px;font-size:12px;justify-content:center;gap:7px}
 .wm-login .wm-private svg{color:#b84600;flex-shrink:0}
 .wm-login .login-shell>a{color:#606060;font-size:13px;text-decoration:underline;text-underline-offset:4px}
+
+.wm details.transfer-issues{display:block}
+.wm .transfer-issues summary{cursor:pointer}
+.wm .transfer-issues td{white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}
