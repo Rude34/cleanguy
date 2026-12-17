@@ -19,7 +19,66 @@ test('editable prefix classification, inactive master and conflicting report met
 test('headers, missing values, reservations and locale numbers are validated',()=>{const data=STOCK_COLUMNS.map(c=>({ ...row('A',3),Miktar:'1.234,5',RezerveMiktar:'0'}[c]));const parsed=parseStock([[...STOCK_COLUMNS],data]);assert.equal(parsed[0].quantity,1234.5);assert.equal(parsed[0].MalzemeSKU,'00123');assert.throws(()=>parseStock([['Adres'],['A']]),/sütun/);assert.throws(()=>parseStock([[...STOCK_COLUMNS],data.map((v,i)=>i===14?'-1':v)]),/geçerli|negatif/);assert.throws(()=>parseStock([[...STOCK_COLUMNS],data.map((v,i)=>i===15?'9999':v)]),/rezerve/);assert.throws(()=>parseAddresses([['DepoKod','Adres','Kapasite'],['D1','A',4],['D1','A',5]]),/çelişen/);});
 test('real XLSX/XLS/CSV round trips preserve zero-prefixed SKU and numeric cell values',()=>{for(const type of ['xlsx','xls','csv'] as const){const cells=[STOCK_COLUMNS as unknown as string[],STOCK_COLUMNS.map(c=>({...row('A',1234),Miktar:1234,RezerveMiktar:0}[c]))];const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet(cells);ws.O2.z=type==='csv'?'0':'#,##0';XLSX.utils.book_append_sheet(wb,ws,'ZLX');const buffer=XLSX.write(wb,{type:'array',bookType:type});const imported=parseStock(workbookMatrix(readWorkbook(buffer,`test.${type}`),'ZLX' in readWorkbook(buffer,`test.${type}`).Sheets?'ZLX':'Sheet1'));assert.equal(imported[0].MalzemeSKU,'00123');assert.equal(imported[0].quantity,1234);}const output=exportWorkbook([{SKU:'=1+1',Miktar:3}]);const out=readWorkbook(output,'out.xlsx');assert.equal(out.Sheets.Rapor.A2.t,'s');assert.equal(out.Sheets.Rapor.A2.f,undefined);});
 test('100,000 rows parse and analyze without losing stock',()=>{const matrix:unknown[][]=[[...STOCK_COLUMNS]];for(let i=0;i<100000;i++){const r={...row(`UR${i%4+1}-${i%20000}`,1,{MalzemeSKU:`SKU-${i%10000}`}),Miktar:1,RezerveMiktar:0};matrix.push(STOCK_COLUMNS.map(c=>r[c]));}const begin=performance.now();const a=run(parseStock(matrix));assert.equal(a.rowCount,100000);assert.equal(a.total,100000);assert.equal(a.uniqueSku,10000);assert.equal(a.filled.length,20000);console.log(`100k parse + analysis: ${Math.round(performance.now()-begin)} ms`);});
-test('session fails closed and rejects expired or tampered tokens',()=>{process.env.WAREHOUSE_ACCESS_PASSWORD='test-only-password';process.env.WAREHOUSE_SESSION_SECRET='test-only-secret-at-least-32-characters';assert.equal(configured(),true);assert.equal(passwordMatches('wrong'),false);assert.equal(passwordMatches('test-only-password'),true);const token=issueSession(1000);assert.equal(validSession(token,1001),true);assert.equal(validSession(token+'0',1001),false);assert.equal(validSession(token,1000+9*3600000),false);delete process.env.WAREHOUSE_SESSION_SECRET;assert.equal(validSession(token,1001),false);});
+import {randomBytes} from 'node:crypto';
+import {POST,DELETE} from '../app/api/warehouse/session/route';
+import {COOKIE,SESSION_SECONDS} from '../lib/warehouse/auth';
+
+test('warehouse sessions fail closed and rotate with either credential',async()=>{
+ const fake=()=>randomBytes(32).toString('hex');
+ const password=fake(),secret=fake();
+ const request=(value:string)=>new Request('http://localhost/api/warehouse/session',{
+  method:'POST',headers:{origin:'http://localhost','content-type':'application/json'},
+  body:JSON.stringify({password:value})
+ });
+ const setConfig=(pass?:string,key?:string)=>{
+  if(pass===undefined)delete process.env.WAREHOUSE_ACCESS_PASSWORD;
+  else process.env.WAREHOUSE_ACCESS_PASSWORD=pass;
+  if(key===undefined)delete process.env.WAREHOUSE_SESSION_SECRET;
+  else process.env.WAREHOUSE_SESSION_SECRET=key;
+ };
+ try{
+  setConfig(password,secret);
+  const token=issueSession(1000);
+  assert.equal(validSession(token,1001),true);
+  assert.equal(validSession(undefined),false);
+  assert.equal(validSession(token+'x',1001),false);
+  assert.equal(validSession(token,1000+8*3600000),false);
+  for(const invalid of [undefined,'',' '.repeat(40),'short']){
+   for(const [pass,key] of [[invalid,secret],[password,invalid]]){
+    setConfig(pass,key);
+    assert.equal(configured(),false);
+    assert.equal(passwordMatches(password),false);
+    assert.throws(()=>issueSession());
+    assert.equal(validSession(token,1001),false);
+    const denied=await POST(request(password));
+    assert.equal(denied.status,503);
+    assert.equal(denied.headers.has('set-cookie'),false);
+   }
+  }
+  setConfig(password,password);
+  assert.equal(configured(),false);
+  setConfig(password,secret);
+  const wrong=await POST(request(fake()));
+  assert.equal(wrong.status,401);
+  assert.equal(wrong.headers.has('set-cookie'),false);
+  const ok=await POST(request(password));
+  assert.equal(ok.status,200);
+  const cookie=ok.cookies.get(COOKIE);
+  assert.ok(cookie);
+  assert.equal(cookie.httpOnly,true);
+  assert.equal(cookie.sameSite,'strict');
+  assert.equal(cookie.path,'/warehouse-management');
+  assert.equal(cookie.maxAge,SESSION_SECONDS);
+  assert.equal(SESSION_SECONDS,28800);
+  assert.equal(validSession(cookie.value),true);
+  setConfig(password,fake());
+  assert.equal(validSession(cookie.value),false);
+  setConfig(fake(),secret);
+  assert.equal(validSession(cookie.value),false);
+  const logout=await DELETE(new Request('http://localhost/api/warehouse/session',{method:'DELETE',headers:{origin:'http://localhost'}}));
+  assert.equal(logout.cookies.get(COOKIE)?.maxAge,0);
+ }finally{setConfig();}
+});
 test('reserved stock in another SKU blocks the whole source address',()=>{const a=run([row('A',3),row('A',2,{MalzemeSKU:'OTHER',reserved:1}),row('B',20)]);assert.equal(a.plans.length,0);});
 test('ambiguous CSV amount separators are rejected instead of silently changing stock',()=>{const r={...row('A',3),Miktar:'1,234',RezerveMiktar:'0'};assert.throws(()=>parseStock([[...STOCK_COLUMNS],STOCK_COLUMNS.map(c=>r[c])]),/belirsiz/);});
 test('100,000-row XLSX file round trip and analysis',()=>{

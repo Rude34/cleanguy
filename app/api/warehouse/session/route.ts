@@ -1,11 +1,14 @@
 import {BodyTooLarge,readLimitedJson} from '../../../../lib/warehouse/request-body';
 import { NextResponse } from 'next/server';
-import { configured, COOKIE, issueSession, passwordMatches } from '../../../../lib/warehouse/auth';
+import { configured, COOKIE, SESSION_SECONDS, issueSession, passwordMatches } from '../../../../lib/warehouse/auth';
 export const runtime='nodejs';
+const cookieOptions={
+  httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',path:'/warehouse-management'
+} as const;
 const attempts=new Map<string,{count:number;until:number}>();
 export async function POST(request:Request) {
   if(request.headers.get('origin')!==new URL(request.url).origin)return NextResponse.json({error:'Geçersiz istek kaynağı.'},{status:403});
-  if(!configured())return NextResponse.json({error:'Erişim ayarları eksik. WAREHOUSE_ACCESS_PASSWORD ve WAREHOUSE_SESSION_SECRET tanımlanmalı.'},{status:503});
+  if(!configured())return NextResponse.json({error:'Depo erişimi yapılandırılmadı.'},{status:503});
   const ip=request.headers.get('x-real-ip')??'local';
   const now=Date.now();for(const [key,a] of attempts)if(a.until<now)attempts.delete(key);
   const attempt=attempts.get(ip)??{count:0,until:now+15*60*1000};
@@ -17,10 +20,12 @@ export async function POST(request:Request) {
   if(typeof password!=='string'||password.length>256||!passwordMatches(password))return NextResponse.json({error:'Erişim şifresi hatalı.'},{status:401});
   attempts.delete(ip);
   const response=NextResponse.json({ok:true},{headers:{'Cache-Control':'no-store'}});
-  response.cookies.set(COOKIE,issueSession(),{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',path:'/warehouse-management',maxAge:8*60*60});
+  response.cookies.set(COOKIE,issueSession(),{...cookieOptions,maxAge:SESSION_SECONDS});
   return response;
 }
 export async function DELETE(request:Request) {
   if(request.headers.get('origin')!==new URL(request.url).origin)return new NextResponse(null,{status:403});
-  const response=NextResponse.json({ok:true});response.cookies.set(COOKIE,'',{path:'/warehouse-management',maxAge:0});return response;
+  const response=NextResponse.json({ok:true},{headers:{'Cache-Control':'no-store'}});
+  response.cookies.set(COOKIE,'',{...cookieOptions,maxAge:0});
+  return response;
 }
