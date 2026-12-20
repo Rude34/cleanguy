@@ -7,6 +7,7 @@ import { floorOf, rackOf, type Analysis, type Address } from './types';
 export type Snapshot = {
   alternatives?: Partial<Record<MergeMode, Snapshot['plans']>>;
   loaded: string;
+  fullStock?: boolean;
   addresses: [string, number][];
   plans: [string, string, number, number, string, string][];
 };
@@ -78,9 +79,10 @@ export function snapshot(
   return {
     alternatives,
     loaded,
+    fullStock: true,
     addresses: [
       ...emptyAddresses(a, plan, true),
-      ...a.filled.filter((p) => p.active && p.quantity > 0 && p.quantity <= 5),
+      ...a.filled.filter((p) => p.active && p.quantity > 0),
     ].map((p) => [p.address, p.quantity]),
     plans: a.plans.map(compact),
   };
@@ -95,6 +97,9 @@ export function mobilePlans(data: Snapshot, mode: MergeMode) {
     data.plans.filter((r) => compatibleStorage(r[0], r[1], mode))
   );
 }
+export function lowStock(quantity: number, max: number) {
+  return Number.isSafeInteger(max) && quantity > 0 && quantity <= max;
+}
 export function validSnapshot(s: Snapshot) {
   const text = (x: unknown) => typeof x === 'string' && x.length <= 1000;
   const count = (x: unknown) => Number.isSafeInteger(x) && Number(x) >= 0;
@@ -102,15 +107,11 @@ export function validSnapshot(s: Snapshot) {
     s &&
     typeof s.loaded === 'string' &&
     Number.isFinite(Date.parse(s.loaded)) &&
+    (s.fullStock === undefined || typeof s.fullStock === 'boolean') &&
     Array.isArray(s.addresses) &&
     Array.isArray(s.plans) &&
     s.addresses.every(
-      (r) =>
-        Array.isArray(r) &&
-        r.length === 2 &&
-        text(r[0]) &&
-        count(r[1]) &&
-        r[1] <= 5,
+      (r) => Array.isArray(r) && r.length === 2 && text(r[0]) && count(r[1]),
     ) &&
     (!s.alternatives ||
       (typeof s.alternatives === 'object' &&

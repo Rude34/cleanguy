@@ -15,7 +15,7 @@ import {
   ArrowRight,
   PackageOpen,
 } from 'lucide-react';
-import { mobilePlans } from '@/lib/warehouse/nakil';
+import { mobilePlans, lowStock } from '@/lib/warehouse/nakil';
 import {
   directions,
   within,
@@ -461,6 +461,9 @@ function Stock({
     }
   }
   const [low, setLow] = useState(false);
+  const [stockLimit, setStockLimit] = useState('5');
+  const maximum = Number(stockLimit);
+  const invalidLimit = !Number.isSafeInteger(maximum) || maximum < 1;
   const [floor, setFloor] = useState('');
   const [rack, setRack] = useState('');
   const [limit, setLimit] = useState(30);
@@ -477,14 +480,16 @@ function Stock({
   const visible = rows.filter(
     (r) =>
       matches(r[0], floor, rack) &&
-      (r.length === 2 || (validRange(range) && within(r[2], range))),
+      (r.length === 2
+        ? !low || lowStock(r[1], maximum)
+        : validRange(range) && within(r[2], range)),
   );
   return (
     <>
       <p>ZLX yükleme · {date(data.loaded)}</p>
       {!plans && (
         <div className="nk-switch">
-          {['Boş adresler', 'Düşük stok (1–5)'].map((title, i) => (
+          {['Boş adresler', 'Düşük stok'].map((title, i) => (
             <button
               key={title}
               aria-pressed={low === !!i}
@@ -498,6 +503,38 @@ function Stock({
             </button>
           ))}
         </div>
+      )}
+      {!plans && low && (
+        <>
+          <label>
+            En fazla stok adedi
+            <input
+              inputMode="numeric"
+              type="number"
+              min="1"
+              step="1"
+              value={stockLimit}
+              placeholder="Örn. 20"
+              aria-invalid={invalidLimit}
+              onChange={(e) => {
+                setStockLimit(e.target.value);
+                setLimit(30);
+              }}
+            />
+          </label>
+          {invalidLimit ? (
+            <p role="alert">1 veya daha büyük bir tam sayı girin.</p>
+          ) : (
+            !data.fullStock &&
+            maximum > 5 && (
+              <p role="status">
+                Bu eski listede yalnızca 1–5 adetli adresler var. Daha yüksek
+                stokları görmek için nakil sorumlusunun ZLX raporunu yeniden
+                yüklemesi gerekiyor.
+              </p>
+            )
+          )}
+        </>
       )}
       {plans && (
         <>

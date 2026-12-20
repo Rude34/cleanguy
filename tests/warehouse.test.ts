@@ -405,12 +405,17 @@ test('DT handles month-first days over 12 and reports zero physical stock withou
  assert.deepEqual(parseDT([headers,[...r.slice(0,2),0,...r.slice(3)]]),[]);
 });
 
-import {snapshot, validSnapshot} from '../lib/warehouse/nakil';
+import {snapshot, validSnapshot,lowStock} from '../lib/warehouse/nakil';
 test('nakil snapshot uses planned vacancies, low stock and original destination quantities',()=>{
  const analysis=run([row('0F1-01',2),row('DZC-1-02',20)]);
  const data=snapshot(analysis,[addr('0F1-01'),addr('DZC-1-02'),addr('UR1-03')],new Date().toISOString());
  assert.ok(validSnapshot(data));
- assert.deepEqual(data.addresses,[['UR1-03',0],['0F1-01',2]]);
+ assert.equal(data.fullStock,true);
+ assert.deepEqual(data.addresses,[['UR1-03',0],['0F1-01',2],['DZC-1-02',20]]);
+ assert.deepEqual(data.addresses.filter(r=>lowStock(r[1],19)),[['0F1-01',2]]);
+ assert.deepEqual(data.addresses.filter(r=>lowStock(r[1],20)),[['0F1-01',2],['DZC-1-02',20]]);
+ assert.ok(!lowStock(2,2.5));
+ assert.ok(!validSnapshot({...data,addresses:[['UR1-03',-1]]}));
  assert.deepEqual(data.plans,[['0F1-01','DZC-1-02',2,20,'00123','Ürün']]);
  assert.throws(()=>snapshot(analysis,[addr('UR1-03',{warehouse:'D2'})],data.loaded));
 });
