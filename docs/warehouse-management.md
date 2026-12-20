@@ -32,7 +32,7 @@ Personel Excel sütunları: **Kaynak adres, Ürün adedi, Hedef adres, Hedefteki
 
 ## Veri ve performans
 
-Dosya okuma, analiz ve Excel üretimi tarayıcıdaki Web Worker içinde yapılır. Stok verisi sunucuya gönderilmez, sayfa yenilenince silinir. Önceki sürümün yerel adres/ayar kayıtları bu panelde kullanılmaz. Dosya limiti 100 MB, çalışma sayfası limiti 500.000 satır / 256 sütundur. SheetJS uygulamaya paketlenir. Gerçek raporlar ve test çıktıları Git'e eklenmez.
+Dosya okuma, analiz ve Excel üretimi tarayıcıdaki Web Worker içinde yapılır. Dosyalar tarayıcıda saklanır. Yönetici paylaşımı onayladığında ZLX sonuçları PostgreSQL üzerinde saklanır. Önceki sürümün yerel adres/ayar kayıtları bu panelde kullanılmaz. Dosya limiti 100 MB, çalışma sayfası limiti 500.000 satır / 256 sütundur. SheetJS uygulamaya paketlenir. Gerçek raporlar ve test çıktıları Git'e eklenmez.
 
 Gerekli başlıklar: `Mechant, DepoKod, DepoAd, Kat, BolgeGrubu, BolgeTipi, Bolge, AdresTipi, Adres, SiparisNo, MalzemeSKU, MalzemeAd, MalzemeKategori, MalzemeAltKategori, Miktar, RezerveMiktar`. Merchant yazımı da kabul edilir. Başlıklar ilk 30 satırda aranır. Eksik kimlik, negatif/geçersiz miktar ve stoktan büyük rezervasyon reddedilir. Excel sayısal hücrelerinin gerçek değeri kullanılır; belirsiz CSV binlik/ondalık ayracı tahmin edilmez. SKU sıfırları korunur; kaynakta önceden kaybolmuş sıfırlar geri getirilemez.
 
@@ -146,3 +146,13 @@ Nakil ekibi raporundaki çalışan seçimi artık her kişiyi Nakil ekibi, Forkl
 Vardiyalar rapordaki yerel saate göre [00:00,08:00), [08:00,16:00), [16:00,24:00) şeklindedir. Gece 00:00–08:00 kaydın takvim günündedir; önceki güne kaydırılmaz. Nakil ekibinin gece hareketi varsa silinmez, kontrol notuyla gösterilir. Ekip karşılaştırması seçili dönem/ürün/tür/vardiya için tüm ekipleri yan yana verir. Detay ekip filtresi ürün, çalışan ve hareket dökümlerine uygulanır; karşılaştırma tablolarında iki ekip korunur.
 
 DT sayısı yalnız adrese içeri nakil olarak sınıflandırılmış hareketlerin kaynak DT kimliklerinin (depo ve stok sahibiyle birlikte) benzersiz sayısıdır. Aynı DT bir ekibin dönem toplamında bir kez sayılır, fakat farklı ekip/vardiya/günlerde işlem gördüyse her grubun kendi sayımında bulunabilir; DT sayıları toplanamaz. Bu rapor DT'nin tamamen boşaltıldığını kanıtlamaz. Ürün adetleri hareket hacmi olarak toplanır. Yönetici Excel'ine Ekip Günlük ve Ekip Vardiya sayfaları, ekip atamaları ve sayım notları eklenmiştir; hareket sayfasında ekip ve vardiya da yer alır.
+
+## Nakil ekibi
+
+1. Sunucuda Neon bağlantısını DATABASE_URL ile tanımlayın. Mevcut yönetici giriş ayarlarını koruyun. İlgili veritabanında migrations/nakil.sql dosyasını bir kez uygulayın. Uygulama açılışta tablo oluşturmaz.
+2. Rapor merkezinde Nakil ekibi → Personel hesapları bölümünden ad, kullanıcı adı ve benzersiz şifre belirleyin. Kullanıcı adı 3–40 karakterden oluşur ve İngilizce harf, rakam, nokta, alt çizgi veya tire içerebilir. Şifre 12–128 karakterdir. Personel /nakil üzerinden giriş yapar. Yeni giriş, şifre yenileme veya hesabı kapatma önceki oturumu iptal eder. Oturum süresi 8 saattir.
+3. Tam Düzce ZLX raporunu açın. Birleştirme önerilerinde kat kapsamı ve birleştirme türünü Tümü seçin. ZLX sonuçlarını ekiple paylaş düğmesiyle onaylayın. Arama ve görünüm filtreleri paylaşımı sınırlamaz. Boş adresler, 1–5 adetli adresler ve önerilerin kaynak, hedef, adet, SKU ve ürün adı paylaşılır. Excel dosyası cihazda kalır. Eksik bir ZLX yanlış boş adres gösterebilir.
+4. Her yeni raporda paylaşımı tekrarlayın. Son paylaşım öncekini değiştirir. Telefonda listeyi tekrar açın veya yenileyin. Birleştirme filtresi kaynak kat ve lokasyonu esas alır. Listeler stok hareketi yapmaz.
+5. Nakil iletişim ortak panodur. Sorumlular yönetim ekranından yazar. Notlar hesap bazında saklanır. Mesaj ve not tarihleri Türkiye saatine göre gösterilir.
+
+Yerel testler için npm run test:warehouse komutunu çalıştırın. Nakil testleri geçici PGlite kullanır.

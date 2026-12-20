@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { run, type Query } from '../lib/warehouse/nakil-server';
+import { validSnapshot, matches, type Result } from '../lib/warehouse/nakil';
+
+const data = {
+  loaded: new Date().toISOString(),
+  addresses: [
+    ['0F1-10', 2],
+    ['UR1-01', 0],
+  ],
+  plans: [['0F1-10', 'DZC-1-20', 2, 12, 'SKU', 'Ürün']],
+};
+test('nakil: kat ve lokasyon birlikte uygulanır', () => {
+  assert.ok(matches('0F1-10', 'KAT0', '0F1'));
+  assert.ok(!matches('0F1-10', 'Zemin', '0F1'));
+  assert.ok(matches('UR1-10', 'Zemin', 'UR1'));
+  assert.ok(!matches('DZC-11-10', 'Zemin', 'DZC-1'));
+});
+test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const migration = readFileSync('migrations/nakil.sql', 'utf8');
+  await pg.exec(migration);
+  await pg.exec(migration);
+  const db: Query = async (q, p) =>
+    (await pg.query<Record<string, unknown>>(q, p)).rows;
+  const call = (token: string, action: string, fields = {}) =>
+    run(
+      db,
+      token === 'admin',
+      token,
+      { action, ...fields },
+      'local',
+    ) as Promise<Result & { session: string }>;
+  const password = randomUUID();
+  await assert.rejects(call('', 'stock'), { status: 401 });
+  await assert.rejects(call('admin', 'notes'), { status: 403 });
+  const { members } = await call('admin', 'create', {
+    name: 'Ali',
+    username: 'ali',
+    password,
+  });
+  const id = members![0].id;
+  await call('admin', 'create', { name: 'Ece', username: 'ece', password });
+  await assert.rejects(
+    call('', 'login', { username: 'ali', password: randomUUID() }),
+    { status: 401 },
+  );
+  const { session: a } = await call('', 'login', { username: 'ali', password });
+  const { session: b } = await call('', 'login', { username: 'ece', password });
+  await assert.rejects(call(a, 'members'), { status: 403 });
+  await assert.rejects(call(a, 'publish', { data }), { status: 403 });
+  await call('admin', 'publish', { data });
+  const report = (await call(b, 'stock')).data!;
+  assert.ok(validSnapshot(report));
+  assert.deepEqual(report, data);
+  const { entries } = await call(a, 'notes', { body: 'kişisel' });
+  assert.deepEqual(
+    (await call(b, 'notes', { id: entries![0].id })).entries,
+    [],
+  );
+  assert.equal((await call(a, 'notes')).entries?.length, 1);
+  await call('admin', 'forum', { body: 'Duyuru' });
+  await call(a, 'forum', { body: 'Tamam' });
+  assert.deepEqual(
+    (await call(b, 'forum')).entries?.map((e) => e.body),
+    ['Tamam', 'Duyuru'],
+  );
+  await call('admin', 'reset', { id, password: randomUUID() });
+  await assert.rejects(call(a, 'notes'), { status: 401 });
+  await assert.rejects(call('', 'login', { username: 'ali', password }), {
+    status: 401,
+  });
+  await call('admin', 'toggle', {
+    id: (await call('admin', 'members')).members!.find(
+      (m) => m.username === 'ece',
+    )!.id,
+  });
+  await assert.rejects(call(b, 'forum'), { status: 401 });
+});

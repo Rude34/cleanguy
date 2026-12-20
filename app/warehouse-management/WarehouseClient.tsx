@@ -2,6 +2,7 @@
 import type {SavedReport,ReportKind} from '../../lib/warehouse/storage';
 import { storageKind, type FloorMode, type MergeMode } from '../../lib/warehouse/merge-mode';
 import Link from 'next/link';
+import Publish from './Publish';
 import WarehouseBrand from './WarehouseBrand';
 import {CalendarDays,Layers3,ArrowLeft,LogOut,GitMerge,MapPin,Clock3,ArrowLeftRight,FileSpreadsheet,ChartNoAxesCombined} from 'lucide-react';
 import TransferPanel from './TransferPanel';
@@ -54,6 +55,7 @@ export default function WarehouseClient({addressPlan,initialReports,selectedKind
  </div>{tab!=='alt'&&tab!=='daily'&&<div className="wm-report-chips" aria-label="Yüklü raporlar">{initialReports.map(r=><span key={r.kind} title={`${r.file.name} · ${new Date(r.savedAt).toLocaleString('tr-TR')}`}><FileSpreadsheet size={14}/>{r.kind==='stock'?'ZLX stok':r.kind==='alt'?'Alt-Kat-Sum':r.kind==='dt'?'DT stok detay':'Transfer hareketleri'}<i/> Hazır</span>)}</div>}
 
  {tab!=='daily'&&tab!=='team'&&tab!=='transfers'&&initialReports.map(r=>r.kind==='transfers'&&!!r.skipped&&<p key={r.kind} className="wm-notice" role="status">Transfer raporunda {r.skipped} hatalı satır atlandı. <button className="wm-link-button" onClick={()=>selectTab('transfers')}>Ayrıntıları göster</button></p>)}
+ {tab==='plans'&&analysis&&!busy&&mergeMode==='all'&&floorMode==='all'&&<Publish analysis={analysis} plan={addressPlan} loaded={initialReports.find(r=>r.kind==='stock')!.savedAt}/>}
  {busy&&<p role="status">{busy}</p>}{error&&<p role="alert" className="wm-error">{error}</p>}
  {tab==='daily'&&<section className="daily-upload">
  <label className="wm-secondary"><FileSpreadsheet size={18}/>Transfer hareketleri yükle<input type="file" accept=".xlsx,.xls,.csv" disabled={uploading} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)dailyUpload(file);}}/></label>

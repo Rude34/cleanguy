@@ -7,10 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:warehouse": "tsx --test tests/warehouse.test.ts",
+    "test:warehouse": "tsx --test tests/warehouse.test.ts tests/nakil.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "file-saver": "^2.0.5",
     "gray-matter": "^4.0.3",
     "jszip": "^3.10.1",
@@ -24,6 +25,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
