@@ -26,6 +26,9 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   const migration = readFileSync('migrations/nakil.sql', 'utf8');
   await pg.exec(migration);
   await pg.exec(migration);
+  const directSql = readFileSync('migrations/nakil-direct.sql', 'utf8');
+  await pg.exec(directSql);
+  await pg.exec(directSql);
   const db: Query = async (q, p) =>
     (await pg.query<Record<string, unknown>>(q, p)).rows;
   const call = (token: string, action: string, fields = {}) =>
@@ -69,6 +72,62 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   assert.deepEqual(
     (await call(b, 'forum')).entries?.map((e) => e.body),
     ['Tamam', 'Duyuru'],
+  );
+  const forum = (await call(a, 'forum')).entries!;
+  assert.equal(forum[0].mine, true);
+  assert.equal(forum[1].mine, false);
+  assert.equal(
+    (await call(b, 'forum', { id: forum[0].id })).entries?.length,
+    2,
+  );
+  assert.equal(
+    (await call(a, 'forum', { id: forum[0].id })).entries?.length,
+    1,
+  );
+  assert.equal(
+    (await call('admin', 'forum', { id: forum[1].id })).entries?.length,
+    0,
+  );
+  assert.equal((await call(a, 'notes')).entries?.length, 1);
+  const peer = (await call(a, 'direct')).contacts!.find(
+    (c) => c.id !== 'manager',
+  )!.id;
+  const dm = (await call(a, 'direct', { peer, body: 'Özel' })).entries![0];
+  assert.equal(dm.mine, true);
+  assert.equal(
+    (await call(b, 'direct', { peer: id, id: dm.id })).entries![0].mine,
+    false,
+  );
+  assert.equal((await call('admin', 'direct', { peer })).entries?.length, 0);
+  assert.equal((await call(a, 'forum')).entries?.length, 0);
+  await call('admin', 'create', { name: 'Can', username: 'can', password });
+  const { session: c } = await call('', 'login', { username: 'can', password });
+  assert.equal(
+    (await call(c, 'direct', { peer, id: dm.id })).entries?.length,
+    0,
+  );
+  assert.equal((await call(a, 'direct', { peer })).entries?.length, 1);
+  await assert.rejects(call(a, 'direct', { peer: id, body: 'self' }), {
+    status: 403,
+  });
+  await assert.rejects(call(a, 'direct', { body: 'missing' }), { status: 403 });
+  await call(a, 'direct', { peer, id: dm.id });
+  assert.equal((await call(b, 'direct', { peer: id })).entries?.length, 0);
+  await call(a, 'direct', { peer: 'manager', body: 'Sorumluya' });
+  const answer = (await call('admin', 'direct', { peer: id, body: 'Cevap' }))
+    .entries!;
+  assert.deepEqual(
+    answer.map((e) => e.body),
+    ['Cevap', 'Sorumluya'],
+  );
+  assert.equal(
+    (await call(b, 'direct', { peer: 'manager' })).entries?.length,
+    0,
+  );
+  assert.equal(
+    (await call('admin', 'direct', { peer: id, id: answer[0].id })).entries
+      ?.length,
+    1,
   );
   await call('admin', 'reset', { id, password: randomUUID() });
   await assert.rejects(call(a, 'notes'), { status: 401 });

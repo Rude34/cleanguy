@@ -15,6 +15,14 @@ import {
   ArrowRight,
   PackageOpen,
 } from 'lucide-react';
+import { mobilePlans } from '@/lib/warehouse/nakil';
+import {
+  directions,
+  within,
+  validRange,
+  type MergeMode,
+} from '@/lib/warehouse/merge-mode';
+import QuantityRange from '../warehouse-management/QuantityRange';
 import { floorOf } from '@/lib/warehouse/types';
 import {
   matches,
@@ -53,6 +61,7 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
   const [busy, setBusy] = useState(!admin);
   const [error, setError] = useState('');
   const [reset, setReset] = useState('');
+  const [peer, setPeer] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -74,6 +83,7 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
   }, [admin]);
   function home() {
     setPage(null);
+    setPeer(null);
     setReset('');
     setResult({});
     setError('');
@@ -86,10 +96,12 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
     setError('');
     setNote('');
     try {
+      const target = 'peer' in values ? values.peer : peer;
+      const direct = action === 'forum' && target !== null;
       const data = await request(
         admin,
-        action === 'plans' ? 'stock' : action,
-        values,
+        direct ? 'direct' : action === 'plans' ? 'stock' : action,
+        direct ? { ...values, peer: target } : values,
       );
       if (action === 'logout' || action === 'login') {
         home();
@@ -98,7 +110,7 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
       }
       if ('before' in values)
         setResult((old) => ({
-          more: data.more,
+          ...data,
           entries: [...(old.entries ?? []), ...(data.entries ?? [])],
         }));
       else setResult(data);
@@ -121,6 +133,21 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
       setBusy(false);
     }
   }
+  function switchChat(next: string | null) {
+    if (busy || next === peer) return;
+    if (
+      draft.trim() &&
+      !confirm(
+        'Sohbet değişince yazdığınız taslak silinecek. Devam edilsin mi?',
+      )
+    )
+      return;
+    setDraft('');
+    setPeer(next);
+    setResult({});
+    void call('forum', { peer: next });
+  }
+  const recipient = result.contacts?.find((p) => p.id === peer);
   return (
     <div className="nk" lang="tr">
       <header>
@@ -267,7 +294,68 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                 ))}
               </>
             )}
-            {(page === 'notes' || page === 'forum') && (
+            {page === 'forum' && (
+              <>
+                <div className="nk-switch">
+                  <button
+                    disabled={busy}
+                    aria-pressed={peer === null}
+                    onClick={() => switchChat(null)}
+                  >
+                    Tüm ekip
+                  </button>
+                  <button
+                    disabled={busy}
+                    aria-pressed={peer !== null}
+                    onClick={() => switchChat('')}
+                  >
+                    Özel mesaj
+                  </button>
+                </div>
+                {peer !== null && (
+                  <label>
+                    Alıcı
+                    <select
+                      disabled={busy}
+                      value={peer}
+                      onChange={(e) => switchChat(e.target.value)}
+                    >
+                      <option value="">Kişi seç</option>
+                      {result.contacts?.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                          {c.latest ? ' · ' + date(c.latest) : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {peer === '' &&
+                  result.contacts?.map((c) => (
+                    <button
+                      key={c.id}
+                      className="nk-card nk-tool"
+                      disabled={busy}
+                      onClick={() => switchChat(c.id)}
+                    >
+                      <span>
+                        {c.name}
+                        <em>
+                          {c.latest
+                            ? 'Son mesaj · ' + date(c.latest)
+                            : 'Sohbet başlat'}
+                        </em>
+                      </span>
+                      <ChevronRight size={18} />
+                    </button>
+                  ))}
+                {peer === '' && result.contacts?.length === 0 && (
+                  <p>Aktif personel yok.</p>
+                )}
+              </>
+            )}
+            {(page === 'notes' ||
+              (page === 'forum' && (peer === null || recipient))) && (
               <>
                 <form
                   className="nk-card"
@@ -279,14 +367,20 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                   <label>
                     {page === 'notes'
                       ? 'Yalnızca sen görebilirsin'
-                      : 'Tüm ekip görebilir'}
+                      : recipient
+                        ? 'Özel mesaj · ' + recipient.name
+                        : 'Tüm ekip görebilir'}
                     <textarea
                       value={draft}
                       required
                       maxLength={1500}
                       rows={3}
                       placeholder={
-                        page === 'notes' ? 'Notunu yaz…' : 'Ekibe mesaj yaz…'
+                        page === 'notes'
+                          ? 'Notunu yaz…'
+                          : recipient
+                            ? 'Özel mesaj yaz…'
+                            : 'Ekibe mesaj yaz…'
                       }
                       onChange={(e) => setDraft(e.target.value)}
                       disabled={busy}
@@ -310,13 +404,21 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                         </h2>
                       )}
                       <time>{date(item.created_at)}</time>
-                      {page === 'notes' && (
+                      {item.mine && (
                         <button
-                          aria-label="Notu sil"
+                          aria-label={
+                            page === 'notes' ? 'Notu sil' : 'Mesajı sil'
+                          }
                           disabled={busy}
                           onClick={() => {
-                            if (confirm('Bu not silinsin mi?'))
-                              void call('notes', { id: item.id });
+                            if (
+                              confirm(
+                                page === 'notes'
+                                  ? 'Bu not silinsin mi?'
+                                  : 'Mesaj herkesten silinsin mi?',
+                              )
+                            )
+                              void call(page, { id: item.id });
                           }}
                         >
                           <Trash2 size={18} />
@@ -326,17 +428,16 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                     <div className="nk-body">{item.body}</div>
                   </article>
                 ))}
-                {!!result.entries?.length &&
-                  result.more && (
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        void call(page, { before: result.entries?.at(-1)?.id })
-                      }
-                    >
-                      Daha eski kayıtlar
-                    </button>
-                  )}
+                {!!result.entries?.length && result.more && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void call(page, { before: result.entries?.at(-1)?.id })
+                    }
+                  >
+                    Daha eski kayıtlar
+                  </button>
+                )}
               </>
             )}
             {(page === 'plans' || page === 'stock') &&
@@ -396,15 +497,21 @@ function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
   const [floor, setFloor] = useState('');
   const [rack, setRack] = useState('');
   const [limit, setLimit] = useState(30);
+  const [mode, setMode] = useState<MergeMode>('all');
+  const [range, setRange] = useState({ min: '', max: '' });
   const rows = plans
-    ? data.plans
+    ? mobilePlans(data, mode)
     : data.addresses.filter((r) => (low ? r[1] > 0 : r[1] === 0));
   const groups = [
     ...new Set(
       rows.filter((r) => matches(r[0], floor, '')).map((r) => group(r[0])),
     ),
   ].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
-  const visible = rows.filter((r) => matches(r[0], floor, rack));
+  const visible = rows.filter(
+    (r) =>
+      matches(r[0], floor, rack) &&
+      (r.length === 2 || (validRange(range) && within(r[2], range))),
+  );
   return (
     <>
       <p>ZLX yükleme · {date(data.loaded)}</p>
@@ -424,6 +531,42 @@ function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
             </button>
           ))}
         </div>
+      )}
+      {plans && (
+        <>
+          <label>
+            Birleştirme türü
+            <select
+              value={mode}
+              onChange={(e) => {
+                setMode(e.target.value as MergeMode);
+                setRack('');
+                setLimit(30);
+              }}
+            >
+              {Object.entries(directions).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {mode !== 'all' && !data.alternatives && (
+            <p>
+              Mevcut öneriler filtrelendi. Tüm alternatifler için ZLX
+              sonuçlarını yeniden paylaşın.
+            </p>
+          )}
+          <div className="nk-grid">
+            <QuantityRange
+              value={range}
+              change={(next) => {
+                setRange(next);
+                setLimit(30);
+              }}
+            />
+          </div>
+        </>
       )}
       <div className="nk-grid">
         <label>

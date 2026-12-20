@@ -8,3 +8,15 @@ export type FloorMode='all'|'same'|'cross'|'lower-to-ground'|'ground-to-lower';
 export function compatibleFloors(source:string,target:string,mode:FloorMode='all'){
  return mode==='all'||(mode==='same'&&source===target)||(mode==='cross'&&source!==target)||(mode==='lower-to-ground'&&source==='KAT0'&&target==='Zemin')||(mode==='ground-to-lower'&&source==='Zemin'&&target==='KAT0');
 }
+
+export const directions = {
+  all:'Tümü',rack:'Raf → Raf',pallet:'Palet → Palet',mixed:'Raf ↔ Palet',
+  'rack-to-pallet':'Raf → Palet','pallet-to-rack':'Palet → Raf'
+} satisfies Record<MergeMode,string>;
+export type Range={min:string;max:string};
+export function validRange({min,max}:Range){
+ return [min,max].every(x=>!x||(Number.isSafeInteger(+x)&&+x>=0))&&(!max||+min<=+max);
+}
+export function within(value:number,{min,max}:Range){
+ return value>=Number(min)&&(!max||value<=Number(max));
+}

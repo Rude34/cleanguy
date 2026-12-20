@@ -156,3 +156,9 @@ DT sayısı yalnız adrese içeri nakil olarak sınıflandırılmış hareketler
 5. Nakil iletişim ortak panodur. Sorumlular yönetim ekranından yazar. Notlar hesap bazında saklanır. Mesaj ve not tarihleri Türkiye saatine göre gösterilir.
 
 Yerel testler için npm run test:warehouse komutunu çalıştırın. Nakil testleri geçici PGlite kullanır.
+
+### Özel mesajlar ve birleştirme filtreleri
+
+Mevcut nakil tablolarının bulunduğu veritabanında migrations/nakil-direct.sql dosyasını bir kez uygulayın. Yeni kurulumlarda önce migrations/nakil.sql çalıştırılır. Nakil iletişim → Özel mesaj bölümünden alıcı seçilir. Personelin kendi arasındaki sohbetleri yalnızca iki taraf görür. Depo sorumlusu ortak yönetici hesabıdır. Bu hesapla yapılan yazışmalara aynı hesabı kullanan tüm yöneticiler erişebilir. Gönderen mesajını sildiğinde tüm katılımcıların listesinden kaldırılır.
+
+Tüm taşıma yönlerinin ayrı hesaplanması için güncellemeden sonra tam ZLX sonuçlarını yeniden paylaşın. Önceki paylaşımlarda yalnızca hazır öneriler süzülür. Yön seçenekleri alternatif planlardır. Bir plan uygulandıktan sonra güncel raporla devam edin. Kaynak adet aralığı ilgili SKU miktarını iki sınır dahil filtreler. En çok alanına 100 girip en az alanını boş bırakmak 100 ve altını gösterir. Yönetici panelinde Excel çıktısı da bu filtreleri izler.

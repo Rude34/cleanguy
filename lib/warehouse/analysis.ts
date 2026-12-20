@@ -35,6 +35,20 @@ export function analyze(rows: StockRow[], addresses: Address[], settings: Settin
   for(const [key, value] of occupied) value.skus=skuSets.get(key)!.size;
   // Collapse metadata-split rows conservatively: inconsistent area/zone cannot yield plans.
   const positions=[...aggregates.values()];
+  const {plans,candidates,counts,eligible}=buildPlans(positions,occupied,settings);
+  const active=addresses.filter(a=>a.active);
+  const empty=addresses.length?active.filter(a=>!occupied.has(addressKey(a.warehouse,a.address))):null;
+  const occupiedKnown=active.filter(a=>occupied.has(addressKey(a.warehouse,a.address))).length;
+  const unknownAddresses=[...occupied.keys()].filter(k=>!masters.has(k)).length;
+  const warnings:string[]=[];
+  if(!addresses.length) warnings.push('Boş adres ve doluluk oranı için geçerli adres listesi yükleyin.');
+  if(addresses.length&&unknownAddresses) warnings.push(`${unknownAddresses} dolu adres, geçerli adres listesinde bulunmuyor. Liste kapsamını kontrol edin.`);
+  if(settings.sellableOnly && positions.length && !positions.some(eligible)) warnings.push('Öneriye uygun satılabilir alan bulunamadı. BolgeTipi/BolgeGrubu değerleri ve ayarları kontrol edin.');
+  if([...counts.values()].some(n=>n>1)) warnings.push('Aynı adres/SKU için çelişen bölge bilgileri var; bu satırlar nakil önerilerinden çıkarıldı.');
+  return {total,reserved,uniqueSku:skuSet.size,filled:[...occupied.values()],empty,knownActive:active.length,occupiedKnown,unknownAddresses,positions,plans,candidates:candidates.size,freed:plans.reduce((n,p)=>n+p.freed,0),zones:[...zones].map(([name,quantity])=>({name,quantity})).sort((a,b)=>b.quantity-a.quantity),warnings,rowCount:rows.length};
+}
+
+export function buildPlans(positions:Position[],occupied:Map<string,Occupancy>,settings:Settings){
   const counts=new Map<string,number>();
   for(const p of positions) {const k=JSON.stringify([p.key,p.sku,p.merchant]);counts.set(k,(counts.get(k)??0)+1);}
   const eligible=(p:Position) => p.quantity>0 && p.active && counts.get(JSON.stringify([p.key,p.sku,p.merchant]))===1
@@ -80,14 +94,5 @@ export function analyze(rows: StockRow[], addresses: Address[], settings: Settin
       if(hasPlan) used.add(target.key);
     }
   }
-  const active=addresses.filter(a=>a.active);
-  const empty=addresses.length?active.filter(a=>!occupied.has(addressKey(a.warehouse,a.address))):null;
-  const occupiedKnown=active.filter(a=>occupied.has(addressKey(a.warehouse,a.address))).length;
-  const unknownAddresses=[...occupied.keys()].filter(k=>!masters.has(k)).length;
-  const warnings:string[]=[];
-  if(!addresses.length) warnings.push('Boş adres ve doluluk oranı için geçerli adres listesi yükleyin.');
-  if(addresses.length&&unknownAddresses) warnings.push(`${unknownAddresses} dolu adres, geçerli adres listesinde bulunmuyor. Liste kapsamını kontrol edin.`);
-  if(settings.sellableOnly && positions.length && !positions.some(eligible)) warnings.push('Öneriye uygun satılabilir alan bulunamadı. BolgeTipi/BolgeGrubu değerleri ve ayarları kontrol edin.');
-  if([...counts.values()].some(n=>n>1)) warnings.push('Aynı adres/SKU için çelişen bölge bilgileri var; bu satırlar nakil önerilerinden çıkarıldı.');
-  return {total,reserved,uniqueSku:skuSet.size,filled:[...occupied.values()],empty,knownActive:active.length,occupiedKnown,unknownAddresses,positions,plans,candidates:candidates.size,freed:plans.reduce((n,p)=>n+p.freed,0),zones:[...zones].map(([name,quantity])=>({name,quantity})).sort((a,b)=>b.quantity-a.quantity),warnings,rowCount:rows.length};
+  return {plans,candidates,counts,eligible};
 }

@@ -414,3 +414,19 @@ test('nakil snapshot uses planned vacancies, low stock and original destination 
  assert.deepEqual(data.plans,[['0F1-01','DZC-1-02',2,20,'00123','Ürün']]);
  assert.throws(()=>snapshot(analysis,[addr('UR1-03',{warehouse:'D2'})],data.loaded));
 });
+
+import {mobilePlans} from '../lib/warehouse/nakil';
+import {validRange,within} from '../lib/warehouse/merge-mode';
+test('nakil direction plans find alternate targets and quantity bounds include endpoints',()=>{
+ const a=run([row('0F1-01',100),row('0F1-02',110),row('DZC-1-01',200)]);
+ const data=snapshot(a,[addr('0F1-01')],new Date().toISOString());
+ assert.ok(validSnapshot(data));
+ assert.equal(mobilePlans(data,'rack')[0][1],'0F1-02');
+ assert.equal(mobilePlans(data,'rack-to-pallet').length,2);
+ assert.equal(mobilePlans(data,'pallet-to-rack').length,0);
+ assert.equal(mobilePlans({...data,alternatives:undefined},'rack').length,0);
+ const range={min:'',max:'100'};
+ assert.deepEqual(data.plans.filter(p=>within(p[2],range)).map(p=>p[2]),[100]);
+ assert.ok(within(100,{min:'100',max:''}));
+ assert.ok(!validRange({min:'101',max:'100'}));
+});

@@ -156,6 +156,53 @@ export async function run(
       };
     }
   }
+  if (action === 'direct') {
+    const contacts = await db(
+      `WITH peers AS (
+      SELECT id,name||' (@'||username||')' AS name FROM nakil_members WHERE active AND id IS DISTINCT FROM $1::uuid
+      UNION ALL SELECT NULL::uuid,'Depo sorumlusu' WHERE $1::uuid IS NOT NULL
+    ), activity AS (
+      SELECT CASE WHEN sender IS NOT DISTINCT FROM $1 THEN recipient ELSE sender END AS peer,max(created_at) AS latest
+      FROM nakil_direct WHERE sender IS NOT DISTINCT FROM $1 OR recipient IS NOT DISTINCT FROM $1 GROUP BY 1
+    )
+    SELECT coalesce(p.id::text,'manager') AS id,p.name,a.latest FROM peers p
+    LEFT JOIN activity a ON a.peer IS NOT DISTINCT FROM p.id ORDER BY a.latest DESC NULLS LAST,p.name`,
+      [author],
+    );
+    if (!input.peer && input.body === undefined && !id) return { contacts };
+    if (!contacts.some((p) => p.id === input.peer))
+      throw new Problem('Geçerli bir alıcı seçin.', 403);
+    const peer = input.peer === 'manager' ? null : input.peer;
+    if (input.body !== undefined) {
+      const body = field(input.body);
+      if (!body || body.length > 1500)
+        throw new Problem('1–1500 karakter girin.');
+      await db(
+        'INSERT INTO nakil_direct(sender,recipient,body) VALUES ($1,$2,$3)',
+        [author, peer, body],
+      );
+    }
+    if (id)
+      await db(
+        'DELETE FROM nakil_direct WHERE sender IS NOT DISTINCT FROM $1 AND recipient IS NOT DISTINCT FROM $2 AND id=$3',
+        [author, peer, id],
+      );
+    const entries = await db(
+      `SELECT d.id::text AS id,d.body,d.created_at,coalesce(m.name,'Depo sorumlusu') AS name,
+      d.sender IS NULL AS manager,d.sender IS NOT DISTINCT FROM $1::uuid AS mine
+      FROM nakil_direct d LEFT JOIN nakil_members m ON m.id=d.sender
+      WHERE ((d.sender IS NOT DISTINCT FROM $1 AND d.recipient IS NOT DISTINCT FROM $2::uuid)
+      OR (d.sender IS NOT DISTINCT FROM $2 AND d.recipient IS NOT DISTINCT FROM $1))
+      AND ($3::bigint IS NULL OR d.id<$3)
+      ORDER BY d.id DESC LIMIT 51`,
+      [author, peer, input.before ?? null],
+    );
+    return {
+      contacts,
+      entries: entries.slice(0, 50),
+      more: entries.length > 50,
+    };
+  }
   const personal = action === 'notes' && !admin;
   if (action !== 'forum' && !personal)
     throw new Problem('Bu işlem için yetkiniz yok.', 403);
@@ -168,13 +215,13 @@ export async function run(
       [author, personal, body],
     );
   }
-  if (personal && id)
+  if (id)
     await db(
-      'DELETE FROM nakil_entries WHERE private AND author=$1 AND id=$2',
-      [author, id],
+      'DELETE FROM nakil_entries WHERE private=$3 AND author IS NOT DISTINCT FROM $1 AND id=$2',
+      [author, id, personal],
     );
   const entries = await db(
-    `SELECT e.id::text AS id,e.body,e.created_at,coalesce(m.name,'Depo sorumlusu') AS name,e.author IS NULL AS manager
+    `SELECT e.id::text AS id,e.body,e.created_at,coalesce(m.name,'Depo sorumlusu') AS name,e.author IS NULL AS manager,e.author IS NOT DISTINCT FROM $2::uuid AS mine
  FROM nakil_entries e LEFT JOIN nakil_members m ON m.id=e.author
  WHERE e.private=$1 AND (NOT e.private OR e.author=$2) AND ($3::bigint IS NULL OR e.id<$3)
  ORDER BY e.id DESC LIMIT 51`,
