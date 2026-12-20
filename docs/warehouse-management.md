@@ -32,7 +32,7 @@ Personel Excel sütunları: **Kaynak adres, Ürün adedi, Hedef adres, Hedefteki
 
 ## Veri ve performans
 
-Dosya okuma, analiz ve Excel üretimi tarayıcıdaki Web Worker içinde yapılır. Dosyalar tarayıcıda saklanır. Yönetici paylaşımı onayladığında ZLX sonuçları PostgreSQL üzerinde saklanır. Önceki sürümün yerel adres/ayar kayıtları bu panelde kullanılmaz. Dosya limiti 100 MB, çalışma sayfası limiti 500.000 satır / 256 sütundur. SheetJS uygulamaya paketlenir. Gerçek raporlar ve test çıktıları Git'e eklenmez.
+Dosya okuma, analiz ve Excel üretimi tarayıcıdaki Web Worker içinde yapılır. Dosyalar tarayıcıda saklanır. Yeni bir ZLX yüklendiğinde ZLX sonuçları PostgreSQL üzerinde saklanır. Önceki sürümün yerel adres/ayar kayıtları bu panelde kullanılmaz. Dosya limiti 100 MB, çalışma sayfası limiti 500.000 satır / 256 sütundur. SheetJS uygulamaya paketlenir. Gerçek raporlar ve test çıktıları Git'e eklenmez.
 
 Gerekli başlıklar: `Mechant, DepoKod, DepoAd, Kat, BolgeGrubu, BolgeTipi, Bolge, AdresTipi, Adres, SiparisNo, MalzemeSKU, MalzemeAd, MalzemeKategori, MalzemeAltKategori, Miktar, RezerveMiktar`. Merchant yazımı da kabul edilir. Başlıklar ilk 30 satırda aranır. Eksik kimlik, negatif/geçersiz miktar ve stoktan büyük rezervasyon reddedilir. Excel sayısal hücrelerinin gerçek değeri kullanılır; belirsiz CSV binlik/ondalık ayracı tahmin edilmez. SKU sıfırları korunur; kaynakta önceden kaybolmuş sıfırlar geri getirilemez.
 
@@ -151,8 +151,8 @@ DT sayısı yalnız adrese içeri nakil olarak sınıflandırılmış hareketler
 
 1. Sunucuda Neon bağlantısını DATABASE_URL ile tanımlayın. Mevcut yönetici giriş ayarlarını koruyun. İlgili veritabanında migrations/nakil.sql dosyasını bir kez uygulayın. Uygulama açılışta tablo oluşturmaz.
 2. Rapor merkezinde Nakil ekibi → Personel hesapları bölümünden ad, kullanıcı adı ve benzersiz şifre belirleyin. Kullanıcı adı 3–40 karakterden oluşur ve İngilizce harf, rakam, nokta, alt çizgi veya tire içerebilir. Şifre 12–128 karakterdir. Personel /nakil üzerinden giriş yapar. Yeni giriş, şifre yenileme veya hesabı kapatma önceki oturumu iptal eder. Oturum süresi 8 saattir.
-3. Tam Düzce ZLX raporunu açın. Birleştirme önerilerinde kat kapsamı ve birleştirme türünü Tümü seçin. ZLX sonuçlarını ekiple paylaş düğmesiyle onaylayın. Arama ve görünüm filtreleri paylaşımı sınırlamaz. Boş adresler, 1–5 adetli adresler ve önerilerin kaynak, hedef, adet, SKU ve ürün adı paylaşılır. Excel dosyası cihazda kalır. Eksik bir ZLX yanlış boş adres gösterebilir.
-4. Her yeni raporda paylaşımı tekrarlayın. Son paylaşım öncekini değiştirir. Telefonda listeyi tekrar açın veya yenileyin. Birleştirme filtresi kaynak kat ve lokasyonu esas alır. Listeler stok hareketi yapmaz.
+3. Tam Düzce ZLX raporunu yükleyin. Başarılı yükleme sonrasında sonuçlar otomatik paylaşılır. Arama ve görünüm filtreleri paylaşımı sınırlamaz. Boş adresler, 1–5 adetli adresler ve önerilerin kaynak, hedef, adet, SKU ve ürün adı paylaşılır. Excel dosyası cihazda kalır. Eksik bir ZLX yanlış boş adres gösterebilir.
+4. Kayıtlı raporları açmak veya diğer rapor türlerini yüklemek paylaşımı tetiklemez. Son paylaşım öncekini değiştirir. Telefonda listeyi tekrar açın veya yenileyin. Birleştirme filtresi kaynak kat ve lokasyonu esas alır. Listeler stok hareketi yapmaz.
 5. Nakil iletişim ortak panodur. Sorumlular yönetim ekranından yazar. Notlar hesap bazında saklanır. Mesaj ve not tarihleri Türkiye saatine göre gösterilir.
 
 Yerel testler için npm run test:warehouse komutunu çalıştırın. Nakil testleri geçici PGlite kullanır.
@@ -161,10 +161,10 @@ Yerel testler için npm run test:warehouse komutunu çalıştırın. Nakil testl
 
 Mevcut nakil tablolarının bulunduğu veritabanında migrations/nakil-direct.sql dosyasını bir kez uygulayın. Yeni kurulumlarda önce migrations/nakil.sql çalıştırılır. Okunmamış mesaj sayacı için güncellenen migrations/nakil-direct.sql dosyasını mevcut kurulumlarda da bir kez çalıştırın. Önceki mesajlar okundu kabul edilir. Ana menüde sağ alttaki konuşma düğmesi özel sohbetleri açar. Mesajlar alıcının ekranında göründüğünde okundu sayılır. Ana menüde sayaç 30 saniyede, kişi listesi 15 saniyede ve açık sohbet 8 saniyede bir yenilenir. Arka planda yenileme durur. Nakil iletişim yalnızca ortak ekip panosudur. Personelin kendi arasındaki sohbetleri yalnızca iki taraf görür. Nakil sorumlusu ortak yönetici hesabıdır. Bu hesapla yapılan yazışmalara aynı hesabı kullanan tüm yöneticiler erişebilir. Gönderen mesajını sildiğinde tüm katılımcıların listesinden kaldırılır.
 
-Tüm taşıma yönlerinin ayrı hesaplanması için güncellemeden sonra tam ZLX sonuçlarını yeniden paylaşın. Önceki paylaşımlarda yalnızca hazır öneriler süzülür. Yön seçenekleri alternatif planlardır. Bir plan uygulandıktan sonra güncel raporla devam edin. Kaynak adet aralığı ilgili SKU miktarını iki sınır dahil filtreler. En çok alanına 100 girip en az alanını boş bırakmak 100 ve altını gösterir. Yönetici panelinde Excel çıktısı da bu filtreleri izler.
+Tüm taşıma yönlerinin ayrı hesaplanması için güncellemeden sonra tam ZLX dosyasını yeniden yükleyin. Önceki paylaşımlarda yalnızca hazır öneriler süzülür. Yön seçenekleri alternatif planlardır. Bir plan uygulandıktan sonra güncel raporla devam edin. Kaynak adet aralığı ilgili SKU miktarını iki sınır dahil filtreler. En çok alanına 100 girip en az alanını boş bırakmak 100 ve altını gösterir. Yönetici panelinde Excel çıktısı da bu filtreleri izler.
 
 ### Nakil tamamlama
 
-Mevcut nakil tablolarının bulunduğu veritabanında migrations/nakil-completions.sql dosyasını bir kez çalıştırın. Personel panelinde Yapıldı düğmesi yalnızca ekip durumunu kaydeder. Stok miktarlarını değiştirmez. Tamamlayan personel kendi işlemini geri alabilir. Aynı ZLX yüklemesinde aynı kaynak adres, SKU ve adet için tek kayıt tutulur. Farklı hedef seçeneklerinde de gerçekleşen hedef gösterilir. Kayıtlı aynı raporu tekrar paylaşmak durumu korur. Yeni yükleme ayrı bir liste başlatır.
+Mevcut nakil tablolarının bulunduğu veritabanında migrations/nakil-completions.sql dosyasını bir kez çalıştırın. Personel panelinde Yapıldı düğmesi yalnızca ekip durumunu kaydeder. Stok miktarlarını değiştirmez. Tamamlayan personel kendi işlemini geri alabilir. Aynı ZLX yüklemesinde aynı kaynak adres, SKU ve adet için tek kayıt tutulur. Farklı hedef seçeneklerinde de gerçekleşen hedef gösterilir. Kayıtlı raporu yeniden açmak durumu korur. Yeni yükleme ayrı bir liste başlatır.
 
-Birleştirme ekranı görünürken durumlar 15 saniyede bir kontrol edilir. Değişiklik yoksa liste yeniden indirilmez.
+Birleştirme listesi açıldığında veya kullanıcı Yenile düğmesine dokunduğunda öneriler ve tamamlanma durumları birlikte alınır. Arka planda liste sorgusu yapılmaz. Yapıldı ve Geri al işlemleri kendi sonucunu hemen gösterir.

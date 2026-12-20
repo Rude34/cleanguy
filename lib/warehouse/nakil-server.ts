@@ -169,6 +169,18 @@ export async function run(
         );
       return row;
     }
+    if (action === 'plans') {
+      const [row] = await db(
+        `SELECT s.data, s.published_at AS published, coalesce((
+          SELECT jsonb_agg(jsonb_build_object('source',c.source,'sku',c.sku,'quantity',c.quantity,'target',c.target,
+            'name',m.name,'completed',c.completed_at,'mine',c.member_id=$1))
+          FROM nakil_completions c JOIN nakil_members m ON m.id=c.member_id
+          WHERE c.report=s.data->>'loaded'
+        ),'[]'::jsonb) AS completions FROM nakil_snapshot s`,
+        [author],
+      );
+      return row ?? {};
+    }
     if (action === 'stock') {
       const [row] = await db(
         'SELECT data,published_at AS published FROM nakil_snapshot',

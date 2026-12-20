@@ -86,7 +86,9 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
       .completions,
     null,
   );
-  const other = (await call(b, 'progress', task)).completions!;
+  const listing = await call(b, 'plans');
+  assert.deepEqual(listing.data, data);
+  const other = listing.completions!;
   assert.equal(other[0].name, 'Ali');
   assert.equal(other[0].mine, false);
   await assert.rejects(call(b, 'undo', task), { status: 403 });
@@ -102,6 +104,7 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   );
   const loaded = new Date(Date.parse(data.loaded) + 1000).toISOString();
   await call('admin', 'publish', { data: { ...data, loaded } });
+  assert.deepEqual((await call(b, 'plans')).completions, []);
   await assert.rejects(call(a, 'progress', task), { status: 409 });
   await assert.rejects(call(a, 'complete', task), { status: 409 });
   assert.deepEqual(

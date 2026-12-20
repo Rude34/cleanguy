@@ -6,9 +6,12 @@ import {CloudUpload,FileSpreadsheet,ArrowRight,ShieldCheck,HardDrive,Check,Loade
 import type {Address} from '../../lib/warehouse/types';
 import {loadReports,saveReports,mergeReports,type SavedReport} from '../../lib/warehouse/storage';
 import {reportFileError,appendReportFiles} from '../../lib/warehouse/report-file';
+import {request} from '../nakil/request';
+import type {Snapshot} from '../../lib/warehouse/nakil';
 import WarehouseClient from './WarehouseClient';
 const titles={alt:'Alt-Kat-Sum Analizi',stock:'ZLX stok / birleştirme / boş adresler',dt:'DT takip',transfers:'Transfer hareketleri'};
 export default function ReportEntry({addressPlan}:{addressPlan:Address[]}){
+ const [shareNotice,setShareNotice]=useState('');
  const uploadLock=useRef(false);const activeWorker=useRef<Worker|null>(null);
  useEffect(()=>()=>activeWorker.current?.terminate(),[]);
  const picker=useRef<HTMLInputElement>(null);const [pending,setPending]=useState<File[]>([]);const [dragging,setDragging]=useState(false);const [stage,setStage]=useState('Kayıtlı raporlar okunuyor…');
@@ -36,14 +39,29 @@ export default function ReportEntry({addressPlan}:{addressPlan:Address[]}){
  }
  const next=mergeReports(reports,incoming);
  setStage('Raporlar bu cihazda saklanıyor…');await saveReports(incoming);
+ const stock=incoming.find(r=>r.kind==='stock');
+ if(stock){
+   setStage('ZLX sonuçları nakil ekibine aktarılıyor…');
+   try{
+     const data=await new Promise<Snapshot>((resolve,reject)=>{
+       processingWorker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data.result);
+       processingWorker.onerror=()=>reject(Error('Ekip listesi hazırlanamadı.'));
+       processingWorker.postMessage({id:files.length+1,action:'snapshot',payload:{plan:addressPlan,loaded:stock.savedAt}});
+     });
+     await request(true,'publish',{data});
+     setShareNotice('');
+   }catch(e){
+     setShareNotice('ZLX bu cihaza kaydedildi ancak ekip listesi güncellenemedi. '+(e instanceof Error?e.message:'')+' Sorunu giderdikten sonra ZLX dosyasını yeniden yükleyin.');
+   }
+ }
  setReports(next);if(dailyUpload){setDaily(true);return;}setPending([]);setSelected(incoming.find(r=>r.kind==='alt')??incoming.find(r=>r.kind==='stock')??incoming[0]);
  }catch(e){setError(e instanceof Error?e.message:'Raporlar yüklenemedi. Tekrar deneyebilirsin.');}
  finally{w?.terminate();activeWorker.current=null;uploadLock.current=false;setBusy(false);}}
- if(selected||daily)return <WarehouseClient key={daily?'daily'+(reports.find(r=>r.kind==='transfers')?.savedAt??''):selected?.savedAt} addressPlan={addressPlan} initialReports={reports} selectedKind={daily?'daily':selected!.kind} dailyUpload={file=>void upload([file],true)} uploadError={error} uploading={busy} onBack={()=>{setSelected(null);setDaily(false);setError('');}}/>;
+ if(selected||daily)return <WarehouseClient key={daily?'daily'+(reports.find(r=>r.kind==='transfers')?.savedAt??''):selected?.savedAt} addressPlan={addressPlan} initialReports={reports} selectedKind={daily?'daily':selected!.kind} dailyUpload={file=>void upload([file],true)} shareNotice={shareNotice} uploadError={error} uploading={busy} onBack={()=>{setSelected(null);setDaily(false);setError('');}}/>;
 
  return <div className="report-entry hb-warehouse" onDragOver={e=>e.preventDefault()} onDrop={e=>e.preventDefault()}>
  <header className="re-header"><Link href="/warehouse-management" className="re-brand"><WarehouseBrand/></Link><span className="re-header-label">Rapor merkezi</span><Link className="daily-open" href="/warehouse-management/ekip">Nakil ekibi</Link><button className="daily-open" disabled={busy} onClick={()=>{setError('');setDaily(true);}}>Günlük Rapor</button><span className="re-local"><ShieldCheck size={16}/> Excel dosyaları bu cihazda saklanır</span></header>
- <main className="re-main"><div className="re-intro"><span className="re-eyebrow">DÜZCE DEPO OPERASYONLARI</span><h1>Raporunu yükle, işe başla.</h1><p>Alt-Kat-Sum için ZLX ve Stok Detay raporlarını birlikte seç. Stok Detay alırken taşıma birimlerini gösterme (Hayır).</p></div>
+ <main className="re-main">{shareNotice&&<p role="alert">{shareNotice}</p>}<div className="re-intro"><span className="re-eyebrow">DÜZCE DEPO OPERASYONLARI</span><h1>Raporunu yükle, işe başla.</h1><p>Alt-Kat-Sum için ZLX ve Stok Detay raporlarını birlikte seç. Stok Detay alırken taşıma birimlerini gösterme (Hayır).</p></div>
  <section className="re-upload-card" aria-labelledby="upload-title" aria-busy={busy}><div className="re-card-heading"><CloudUpload size={19}/><h2 id="upload-title">Rapor yükle</h2><span>Excel & CSV</span></div><div className="re-card-body">
  <input ref={picker} className="re-file-input" type="file" multiple aria-label="Rapor dosyası seç" accept=".xlsx,.xls,.csv" disabled={busy} onChange={e=>{choose(e.target.files);e.target.value='';}}/>
  <button type="button" className={`re-dropzone ${dragging?'is-dragging':''} ${pending.length?'has-file':''}`} disabled={busy} onClick={()=>picker.current?.click()} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect=busy?'none':'copy';if(!busy)setDragging(true);}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDragging(false);}} onDrop={e=>{e.preventDefault();setDragging(false);choose(e.dataTransfer.files);}}>
@@ -55,7 +73,7 @@ export default function ReportEntry({addressPlan}:{addressPlan:Address[]}){
  {error&&<div className="re-error" role="alert">{error}</div>}
  <button className="re-submit" disabled={busy||!pending.length} onClick={()=>void upload(pending)}>{busy?<LoaderCircle size={19} className="re-spin"/>:<CloudUpload size={19}/>} {busy?'Hazırlanıyor…':'Raporları yükle ve analize geç'}{!busy&&<ArrowRight size={19}/>}</button>
  <p className="re-upload-note" role="status">{busy?stage:pending.length?'Her türden bir rapor seçebilirsin. Aynı türün önceki kaydı güncellenir.':'ZLX, stok detay ve transfer raporlarını birlikte seçebilirsin.'}</p>
- <div className="re-privacy"><ShieldCheck size={15}/><span>Excel dosyaları bu tarayıcıda kalır. ZLX sonuçlarını yalnızca paylaşmayı seçersen ekip görür.</span></div></div></section>
+ <div className="re-privacy"><ShieldCheck size={15}/><span>Excel dosyaları bu tarayıcıda kalır. Yeni ZLX yüklediğinde adres ve birleştirme sonuçları otomatik olarak nakil ekibine iletilir. Tam depo raporunu kullan.</span></div></div></section>
  <section className="re-saved"><div className="re-section-heading"><div><h2>Kaldığın yerden devam et</h2><p>Her rapor türünün en son yüklediğin dosyası.</p></div><span>{reports.length} rapor</span></div>
  <div className="re-saved-grid">{(['stock','dt','alt','transfers'] as const).map(kind=>{const r=reports.find(p=>p.kind===kind);return <article className={`re-report ${r?'is-ready':''}`} key={kind}><div className="re-report-top"><span className="re-report-icon"><FileSpreadsheet size={22}/></span><span className="re-badge">{r?'Kayıtlı':'Henüz yüklenmedi'}</span></div><h3>{kind==='stock'?'ZLX stok raporu':titles[kind]}</h3><p className="re-report-description">{kind==='stock'?'Birleştirme ve boş adres analizi':kind==='alt'?'Adres sayımı ve stok denkleştirme':kind==='dt'?'Kardeş adresler ve kalan nakil süresi':'Çalışan özeti ve transfer dökümü'}</p>{r?<><p className="re-filename" title={r.file.name}>{r.file.name}</p><p className="re-date"><Clock3 size={13}/>{new Date(r.savedAt).toLocaleString('tr-TR',{dateStyle:'short',timeStyle:'short'})}</p><button disabled={busy} onClick={()=>setSelected(r)}>Raporu aç<ArrowRight size={16}/></button></>:<p className="re-report-empty">Raporunu yukarıdaki alandan ekleyebilirsin.</p>}</article>;})}</div></section>
  <footer className="re-footer">Hepsiburada <span>Düzce Depo raporları · Bu cihaz ve tarayıcıya özel</span></footer></main></div>;

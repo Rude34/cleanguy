@@ -33,7 +33,8 @@ import {
 import { request, SessionExpired } from './request';
 import './panel.css';
 import { CheckCircle2 } from 'lucide-react';
-import { useCompletions } from './useCompletions';
+import { useMemo } from 'react';
+import type { Completion } from '@/lib/warehouse/nakil';
 import { taskKey } from '@/lib/warehouse/nakil';
 import Inbox from './Inbox';
 
@@ -98,14 +99,14 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
     setError('');
     setNote('');
     try {
-      const data = await request(
-        admin,
-        action === 'plans' ? 'stock' : action,
-        values,
-      );
+      const data = await request(admin, action, values);
       if (action === 'logout' || action === 'login') {
         home();
         setUser(data.name ?? '');
+        return true;
+      }
+      if (action === 'complete' || action === 'undo') {
+        setResult((old) => ({ ...old, completions: data.completions }));
         return true;
       }
       if ('before' in values)
@@ -364,6 +365,9 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                   key={result.data.loaded}
                   data={result.data}
                   plans={page === 'plans'}
+                  completions={result.completions}
+                  busy={busy}
+                  call={call}
                 />
               ) : (
                 !busy && !error && <p>Henüz ZLX listesi paylaşılmadı.</p>
@@ -415,11 +419,47 @@ function Password({ create }: { create: boolean }) {
     </label>
   );
 }
-function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
-  const { done, pending, mark, warning, error } = useCompletions(
-    data.loaded,
-    plans,
+function Stock({
+  data,
+  plans,
+  completions,
+  busy,
+  call,
+}: {
+  data: Snapshot;
+  plans: boolean;
+  completions?: Completion[];
+  busy: boolean;
+  call: (action: string, values: object) => Promise<boolean | undefined>;
+}) {
+  const done = useMemo(
+    () =>
+      new Map(
+        (completions ?? []).map((c) => [
+          taskKey(c.source, c.sku, c.quantity),
+          c,
+        ]),
+      ),
+    [completions],
   );
+  const [pending, setPending] = useState('');
+  async function mark(row: Snapshot['plans'][number], previous?: Completion) {
+    if (previous && !confirm('Bu nakli tekrar bekliyor olarak işaretle?'))
+      return;
+    const [source, target, quantity, , sku] = row;
+    setPending(taskKey(source, sku, quantity));
+    try {
+      await call(previous ? 'undo' : 'complete', {
+        report: data.loaded,
+        source,
+        target: previous?.target ?? target,
+        sku,
+        quantity,
+      });
+    } finally {
+      setPending('');
+    }
+  }
   const [low, setLow] = useState(false);
   const [floor, setFloor] = useState('');
   const [rack, setRack] = useState('');
@@ -533,33 +573,20 @@ function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
       </p>
       {plans && (
         <>
-          {warning ? (
-            <p role="alert" className="nk-error">
-              Durumlar güncel olmayabilir. {warning}
-            </p>
-          ) : !done ? (
-            <p role="status">Tamamlanan nakiller kontrol ediliyor…</p>
-          ) : (
-            <p role="status">
-              Yapıldı ·{' '}
-              {
-                visible.filter(
-                  (r) => r.length === 6 && done.has(taskKey(r[0], r[4], r[2])),
-                ).length
-              }{' '}
-              / {visible.length}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="nk-error">
-              {error}
-            </p>
-          )}
+          <p role="status">
+            Yapıldı ·{' '}
+            {
+              visible.filter(
+                (r) => r.length === 6 && done.has(taskKey(r[0], r[4], r[2])),
+              ).length
+            }{' '}
+            / {visible.length} · Güncel durum için Yenile’ye dokun.
+          </p>
         </>
       )}
       {visible.slice(0, limit).map((r, i) => {
         const key = r.length === 6 ? taskKey(r[0], r[4], r[2]) : '';
-        const completion = done?.get(key);
+        const completion = done.get(key);
         return r.length === 2 ? (
           <article key={i} className="nk-card nk-row">
             <h2>{r[0]}</h2>
@@ -575,7 +602,7 @@ function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
               <em>{r[4]}</em>
               <button
                 className="nk-finish"
-                disabled={!done || !!pending || !!warning || !!completion}
+                disabled={busy || !completions || !!completion}
                 onClick={() => void mark(r)}
               >
                 <CheckCircle2 size={18} />
@@ -605,7 +632,7 @@ function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
                 </span>
                 {completion.mine && (
                   <button
-                    disabled={!!pending || !!warning}
+                    disabled={busy}
                     onClick={() => void mark(r, completion)}
                   >
                     Geri al

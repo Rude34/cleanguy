@@ -4,7 +4,6 @@ import { storageKind, type FloorMode, type MergeMode } from '../../lib/warehouse
 import Link from 'next/link';
 import {within,validRange} from '@/lib/warehouse/merge-mode';
 import QuantityRange from './QuantityRange';
-import Publish from './Publish';
 import WarehouseBrand from './WarehouseBrand';
 import {CalendarDays,Layers3,ArrowLeft,LogOut,GitMerge,MapPin,Clock3,ArrowLeftRight,FileSpreadsheet,ChartNoAxesCombined} from 'lucide-react';
 import TransferPanel from './TransferPanel';
@@ -16,7 +15,7 @@ import { DEFAULT_SETTINGS, rackOf, type Address, type Analysis } from '../../lib
 import { transferColumns, staffRows, matchesAddressGroup } from '../../lib/warehouse/consolidation';
 import DataTable, { type Column } from './DataTable';
 const columns:Column[]=[...transferColumns,{key:'sourceKind',label:'Kaynak türü'},{key:'targetKind',label:'Hedef türü'},{key:'sourceFloor',label:'Kaynak kat'},{key:'targetFloor',label:'Hedef kat'}];
-export default function WarehouseClient({addressPlan,initialReports,selectedKind,onBack,dailyUpload,uploadError,uploading}:{addressPlan:Address[];initialReports:SavedReport[];selectedKind:ReportKind|'daily';dailyUpload:(file:File)=>void;uploadError:string;uploading:boolean;onBack:()=>void}){
+export default function WarehouseClient({addressPlan,initialReports,selectedKind,onBack,dailyUpload,shareNotice,uploadError,uploading}:{addressPlan:Address[];initialReports:SavedReport[];selectedKind:ReportKind|'daily';dailyUpload:(file:File)=>void;shareNotice:string;uploadError:string;uploading:boolean;onBack:()=>void}){
  const [tab,setTab]=useState<'plans'|'alt'|'addresses'|'dt'|'transfers'|'team'|'daily'>(selectedKind==='stock'?'plans':selectedKind);
  const [visited,setVisited]=useState({addresses:false,alt:selectedKind==='alt',dt:selectedKind==='dt',transfers:selectedKind==='transfers'||selectedKind==='daily'});
  function selectTab(next:typeof tab){setTab(next);if(next!=='plans')setVisited(v=>({...v,[next==='team'||next==='daily'?'transfers':next]:true}));}
@@ -58,7 +57,7 @@ export default function WarehouseClient({addressPlan,initialReports,selectedKind
  </div>{tab!=='alt'&&tab!=='daily'&&<div className="wm-report-chips" aria-label="Yüklü raporlar">{initialReports.map(r=><span key={r.kind} title={`${r.file.name} · ${new Date(r.savedAt).toLocaleString('tr-TR')}`}><FileSpreadsheet size={14}/>{r.kind==='stock'?'ZLX stok':r.kind==='alt'?'Alt-Kat-Sum':r.kind==='dt'?'DT stok detay':'Transfer hareketleri'}<i/> Hazır</span>)}</div>}
 
  {tab!=='daily'&&tab!=='team'&&tab!=='transfers'&&initialReports.map(r=>r.kind==='transfers'&&!!r.skipped&&<p key={r.kind} className="wm-notice" role="status">Transfer raporunda {r.skipped} hatalı satır atlandı. <button className="wm-link-button" onClick={()=>selectTab('transfers')}>Ayrıntıları göster</button></p>)}
- {tab==='plans'&&analysis&&!busy&&mergeMode==='all'&&floorMode==='all'&&<Publish analysis={analysis} plan={addressPlan} loaded={initialReports.find(r=>r.kind==='stock')!.savedAt}/>}
+ {shareNotice&&<p className="wm-error" role="alert">{shareNotice}</p>}
  {busy&&<p role="status">{busy}</p>}{error&&<p role="alert" className="wm-error">{error}</p>}
  {tab==='daily'&&<section className="daily-upload">
  <label className="wm-secondary"><FileSpreadsheet size={18}/>Transfer hareketleri yükle<input type="file" accept=".xlsx,.xls,.csv" disabled={uploading} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)dailyUpload(file);}}/></label>

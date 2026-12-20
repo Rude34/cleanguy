@@ -5,6 +5,8 @@ import { parseDT } from './dt';
 import { analyze } from './analysis';
 import { exportReport, exportWorkbook, parseAddresses, parseStock, readWorkbook, workbookMatrix } from './files';
 import { detectReport } from './report-detection';
+import {snapshot} from './nakil';
+import {DEFAULT_SETTINGS} from './types';
 import type { Address, Settings, StockRow } from './types';
 import type { WorkBook } from 'xlsx';
 let book:WorkBook|null=null;
@@ -13,7 +15,12 @@ self.onmessage=(event:MessageEvent)=>{
   const {id,action,payload}=event.data;
   try {
     let result:unknown;
-    if(action==='detect') result=detectReport(payload.buffer,payload.name);
+    if(action==='detect') result=detectReport(payload.buffer,payload.name,stock=>{rows=stock;});
+    else if(action==='snapshot'){
+      if(!rows.length)throw Error('ZLX satırları bulunamadı.');
+      result=snapshot(analyze(rows,[],DEFAULT_SETTINGS),payload.plan,payload.loaded);
+      rows=[];
+    }
     else if(action==='alt')result=matchAlt(parseAlt(workbookMatrix(readWorkbook(payload.buffer,payload.name),payload.sheet)),rows);
     else if(action==='open') {book=readWorkbook(payload.buffer,payload.name);result=book.SheetNames;}
     else if(action==='stock') {if(!book)throw new Error('Önce dosya seçin.');const next=parseStock(workbookMatrix(book,payload.sheet));rows=next;book=null;result=analyze(rows,payload.addresses as Address[],payload.settings as Settings);}
