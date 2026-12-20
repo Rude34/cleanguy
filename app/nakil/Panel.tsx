@@ -32,6 +32,7 @@ import {
 } from '@/lib/warehouse/nakil';
 import { request, SessionExpired } from './request';
 import './panel.css';
+import Inbox from './Inbox';
 
 const menu = {
   stock: [MapPin, 'Adresler', 'Boş ve düşük stoklu adresler'],
@@ -61,7 +62,6 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
   const [busy, setBusy] = useState(!admin);
   const [error, setError] = useState('');
   const [reset, setReset] = useState('');
-  const [peer, setPeer] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -83,7 +83,6 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
   }, [admin]);
   function home() {
     setPage(null);
-    setPeer(null);
     setReset('');
     setResult({});
     setError('');
@@ -96,12 +95,10 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
     setError('');
     setNote('');
     try {
-      const target = 'peer' in values ? values.peer : peer;
-      const direct = action === 'forum' && target !== null;
       const data = await request(
         admin,
-        direct ? 'direct' : action === 'plans' ? 'stock' : action,
-        direct ? { ...values, peer: target } : values,
+        action === 'plans' ? 'stock' : action,
+        values,
       );
       if (action === 'logout' || action === 'login') {
         home();
@@ -133,21 +130,6 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
       setBusy(false);
     }
   }
-  function switchChat(next: string | null) {
-    if (busy || next === peer) return;
-    if (
-      draft.trim() &&
-      !confirm(
-        'Sohbet değişince yazdığınız taslak silinecek. Devam edilsin mi?',
-      )
-    )
-      return;
-    setDraft('');
-    setPeer(next);
-    setResult({});
-    void call('forum', { peer: next });
-  }
-  const recipient = result.contacts?.find((p) => p.id === peer);
   return (
     <div className="nk" lang="tr">
       <header>
@@ -294,68 +276,7 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                 ))}
               </>
             )}
-            {page === 'forum' && (
-              <>
-                <div className="nk-switch">
-                  <button
-                    disabled={busy}
-                    aria-pressed={peer === null}
-                    onClick={() => switchChat(null)}
-                  >
-                    Tüm ekip
-                  </button>
-                  <button
-                    disabled={busy}
-                    aria-pressed={peer !== null}
-                    onClick={() => switchChat('')}
-                  >
-                    Özel mesaj
-                  </button>
-                </div>
-                {peer !== null && (
-                  <label>
-                    Alıcı
-                    <select
-                      disabled={busy}
-                      value={peer}
-                      onChange={(e) => switchChat(e.target.value)}
-                    >
-                      <option value="">Kişi seç</option>
-                      {result.contacts?.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                          {c.latest ? ' · ' + date(c.latest) : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {peer === '' &&
-                  result.contacts?.map((c) => (
-                    <button
-                      key={c.id}
-                      className="nk-card nk-tool"
-                      disabled={busy}
-                      onClick={() => switchChat(c.id)}
-                    >
-                      <span>
-                        {c.name}
-                        <em>
-                          {c.latest
-                            ? 'Son mesaj · ' + date(c.latest)
-                            : 'Sohbet başlat'}
-                        </em>
-                      </span>
-                      <ChevronRight size={18} />
-                    </button>
-                  ))}
-                {peer === '' && result.contacts?.length === 0 && (
-                  <p>Aktif personel yok.</p>
-                )}
-              </>
-            )}
-            {(page === 'notes' ||
-              (page === 'forum' && (peer === null || recipient))) && (
+            {(page === 'notes' || page === 'forum') && (
               <>
                 <form
                   className="nk-card"
@@ -367,20 +288,14 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                   <label>
                     {page === 'notes'
                       ? 'Yalnızca sen görebilirsin'
-                      : recipient
-                        ? 'Özel mesaj · ' + recipient.name
-                        : 'Tüm ekip görebilir'}
+                      : 'Tüm ekip görebilir'}
                     <textarea
                       value={draft}
                       required
                       maxLength={1500}
                       rows={3}
                       placeholder={
-                        page === 'notes'
-                          ? 'Notunu yaz…'
-                          : recipient
-                            ? 'Özel mesaj yaz…'
-                            : 'Ekibe mesaj yaz…'
+                        page === 'notes' ? 'Notunu yaz…' : 'Ekibe mesaj yaz…'
                       }
                       onChange={(e) => setDraft(e.target.value)}
                       disabled={busy}
@@ -455,6 +370,7 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
           </p>
         )}
       </main>
+      {user && !page && <Inbox admin={admin} disabled={busy} />}
     </div>
   );
 }

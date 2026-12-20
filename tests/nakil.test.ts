@@ -94,6 +94,21 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   )!.id;
   const dm = (await call(a, 'direct', { peer, body: 'Özel' })).entries![0];
   assert.equal(dm.mine, true);
+  assert.equal((await call(b, 'unread')).unread, 1);
+  assert.equal((await call(a, 'unread')).unread, 0);
+  const chat = (await call(b, 'direct')).contacts!.find((p) => p.id === id)!;
+  assert.equal(chat.unread, 1);
+  assert.equal(chat.preview, 'Özel');
+  await call(a, 'read', { ids: [dm.id] });
+  await call('admin', 'read', { ids: [dm.id] });
+  await pg.exec(directSql);
+  assert.equal((await call(b, 'unread')).unread, 1);
+  await call(b, 'read', { ids: [dm.id] });
+  assert.equal((await call(b, 'unread')).unread, 0);
+  const next = (await call(a, 'direct', { peer, body: 'Yeni' })).entries![0];
+  assert.equal((await call(b, 'unread')).unread, 1);
+  await call(a, 'direct', { peer, id: next.id });
+  assert.equal((await call(b, 'unread')).unread, 0);
   assert.equal(
     (await call(b, 'direct', { peer: id, id: dm.id })).entries![0].mine,
     false,
@@ -114,6 +129,10 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   await call(a, 'direct', { peer, id: dm.id });
   assert.equal((await call(b, 'direct', { peer: id })).entries?.length, 0);
   await call(a, 'direct', { peer: 'manager', body: 'Sorumluya' });
+  assert.equal((await call('admin', 'unread')).unread, 1);
+  const incoming = (await call('admin', 'direct', { peer: id })).entries![0];
+  await call('admin', 'read', { ids: [incoming.id] });
+  assert.equal((await call('admin', 'unread')).unread, 0);
   const answer = (await call('admin', 'direct', { peer: id, body: 'Cevap' }))
     .entries!;
   assert.deepEqual(

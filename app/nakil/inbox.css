@@ -1,0 +1,208 @@
+.nk .dm-fab {
+  position: fixed;
+  right: max(20px, calc((100vw - 520px) / 2));
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 5;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  color: white;
+  background: #ee5900;
+  box-shadow: 0 5px 18px #b7470038;
+}
+.nk:has(.dm-fab) main {
+  padding-bottom: 104px;
+}
+.nk .dm-count {
+  display: inline-grid;
+  place-items: center;
+  background: #ca193e;
+  color: white;
+  font-size: 12px;
+  min-width: 23px;
+  height: 23px;
+  border-radius: 20px;
+  padding: 0 6px;
+  font-weight: 650;
+}
+.nk .dm-fab .dm-count {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  outline: 3px solid #f5f6f8;
+}
+body:has(.dm[open]) {
+  overflow: hidden;
+}
+.nk .dm {
+  margin: auto;
+  border: 0;
+  border-radius: 20px;
+  color: #252932;
+  background: white;
+  width: min(480px, 100vw);
+  max-width: none;
+  max-height: none;
+  height: min(740px, 92dvh);
+  padding: 0;
+  overflow: hidden;
+}
+.nk .dm[open] {
+  display: flex;
+  flex-direction: column;
+}
+.nk .dm::backdrop {
+  background: #18223577;
+}
+.dm-title,
+.dm-compose,
+.dm-search,
+.dm-bubble footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dm-title {
+  padding: 12px 16px;
+  border-bottom: 1px solid #eee;
+}
+.dm-title div,
+.dm-person {
+  flex: 1;
+  min-width: 0;
+}
+.dm-title button {
+  width: 40px;
+}
+.nk .dm-title h2,
+.dm-person b,
+.dm-person em {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.nk .dm-title em,
+.nk .dm-bubble time {
+  font-size: 12px;
+}
+.dm-search {
+  margin: 14px 16px;
+  background: #f4f5f7;
+  border-radius: 12px;
+  padding: 0 12px;
+  color: #656d7a;
+}
+.nk .dm-search input {
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  padding: 8px 0;
+  background: none;
+  color: #252932;
+}
+.dm-list,
+.dm-log {
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.nk .dm-list button {
+  width: 100%;
+  padding: 14px 16px;
+  border-bottom: 1px solid #f1f2f4;
+  text-align: left;
+  gap: 12px;
+}
+.dm-list button:hover {
+  background: #fff8f3;
+}
+.nk .dm-person b {
+  font-weight: 600;
+  font-size: 15px;
+}
+.dm-list button > span:last-child {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+}
+.dm-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #fff0e5;
+  color: #ba4400;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+.nk .dm time {
+  font-size: 11px;
+}
+.nk .dm p {
+  padding: 12px;
+  text-align: center;
+  margin: 0;
+}
+.dm-log {
+  padding: 14px;
+  background: #f4f5f7;
+  overflow-anchor: none;
+}
+.nk .dm-log > button {
+  display: flex;
+  margin: auto;
+  font-size: 14px;
+  color: #a14100;
+}
+.dm-bubble {
+  background: white;
+  border-radius: 16px 16px 16px 4px;
+  width: fit-content;
+  max-width: 85%;
+  margin: 7px 0;
+  padding: 10px 13px 6px;
+  box-shadow: 0 1px 2px #161d2812;
+}
+.dm-bubble > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dm-bubble.mine {
+  margin-left: auto;
+  background: #ffe7d4;
+  border-radius: 16px 16px 4px 16px;
+}
+.dm-bubble footer {
+  justify-content: flex-end;
+  margin-top: 3px;
+}
+.nk .dm-bubble button {
+  min-height: 30px;
+  width: 32px;
+  color: #914520;
+}
+.dm-compose {
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+}
+.nk .dm-compose textarea {
+  resize: none;
+  margin: 0;
+  min-width: 0;
+  padding: 9px 12px;
+  line-height: 1.3;
+}
+.nk .dm-compose button {
+  background: #e95700;
+  color: white;
+  border-radius: 50%;
+  flex: 0 0 46px;
+  height: 46px;
+}
+@media (max-width: 560px) {
+  .nk .dm {
+    height: 100dvh;
+    border-radius: 0;
+  }
+}

@@ -156,17 +156,43 @@ export async function run(
       };
     }
   }
+  if (action === 'unread') {
+    const [row] = await db(
+      `SELECT count(*)::int AS unread FROM nakil_direct d
+      LEFT JOIN nakil_members m ON m.id=d.sender
+      WHERE d.recipient IS NOT DISTINCT FROM $1::uuid AND d.unread AND (d.sender IS NULL OR m.active)`,
+      [author],
+    );
+    return { unread: Number(row.unread) };
+  }
+  if (action === 'read') {
+    const ids = input.ids;
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 50 ||
+      !ids.every((v) => typeof v === 'string' && /^[0-9]{1,19}$/.test(v))
+    )
+      throw new Problem('Geçersiz mesaj listesi.');
+    await db(
+      `UPDATE nakil_direct SET unread=false WHERE recipient IS NOT DISTINCT FROM $1::uuid
+      AND unread AND id=ANY($2::bigint[])`,
+      [author, ids],
+    );
+    return {};
+  }
   if (action === 'direct') {
     const contacts = await db(
       `WITH peers AS (
       SELECT id,name||' (@'||username||')' AS name FROM nakil_members WHERE active AND id IS DISTINCT FROM $1::uuid
       UNION ALL SELECT NULL::uuid,'Depo sorumlusu' WHERE $1::uuid IS NOT NULL
     ), activity AS (
-      SELECT CASE WHEN sender IS NOT DISTINCT FROM $1 THEN recipient ELSE sender END AS peer,max(created_at) AS latest
-      FROM nakil_direct WHERE sender IS NOT DISTINCT FROM $1 OR recipient IS NOT DISTINCT FROM $1 GROUP BY 1
+      SELECT CASE WHEN sender IS NOT DISTINCT FROM $1 THEN recipient ELSE sender END AS peer,max(id) AS last_id,count(*) FILTER (WHERE recipient IS NOT DISTINCT FROM $1 AND (to_jsonb(d)->>'unread')::boolean)::int AS unread
+      FROM nakil_direct d WHERE sender IS NOT DISTINCT FROM $1 OR recipient IS NOT DISTINCT FROM $1 GROUP BY 1
     )
-    SELECT coalesce(p.id::text,'manager') AS id,p.name,a.latest FROM peers p
-    LEFT JOIN activity a ON a.peer IS NOT DISTINCT FROM p.id ORDER BY a.latest DESC NULLS LAST,p.name`,
+    SELECT coalesce(p.id::text,'manager') AS id,p.name,last_msg.created_at AS latest,coalesce(a.unread,0) AS unread,
+    (CASE WHEN last_msg.sender IS NOT DISTINCT FROM $1 THEN 'Sen · ' ELSE '' END)||left(last_msg.body,100) AS preview FROM peers p
+    LEFT JOIN activity a ON a.peer IS NOT DISTINCT FROM p.id LEFT JOIN nakil_direct last_msg ON last_msg.id=a.last_id ORDER BY a.last_id DESC NULLS LAST,p.name`,
       [author],
     );
     if (!input.peer && input.body === undefined && !id) return { contacts };
@@ -189,7 +215,7 @@ export async function run(
       );
     const entries = await db(
       `SELECT d.id::text AS id,d.body,d.created_at,coalesce(m.name,'Depo sorumlusu') AS name,
-      d.sender IS NULL AS manager,d.sender IS NOT DISTINCT FROM $1::uuid AS mine
+      (to_jsonb(d)->>'unread')::boolean AS unread,d.sender IS NULL AS manager,d.sender IS NOT DISTINCT FROM $1::uuid AS mine
       FROM nakil_direct d LEFT JOIN nakil_members m ON m.id=d.sender
       WHERE ((d.sender IS NOT DISTINCT FROM $1 AND d.recipient IS NOT DISTINCT FROM $2::uuid)
       OR (d.sender IS NOT DISTINCT FROM $2 AND d.recipient IS NOT DISTINCT FROM $1))

@@ -23,13 +23,21 @@ export type Entry = {
   created_at: string;
   manager: boolean;
   mine: boolean;
+  unread?: boolean;
 };
 export type Result = {
   name?: string;
   members?: Member[];
   entries?: Entry[];
   more?: boolean;
-  contacts?: { id: string; name: string; latest?: string }[];
+  unread?: number;
+  contacts?: {
+    id: string;
+    name: string;
+    latest?: string;
+    unread: number;
+    preview?: string;
+  }[];
   data?: Snapshot;
   published?: string;
 };

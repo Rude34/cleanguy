@@ -10,4 +10,8 @@ CREATE TABLE IF NOT EXISTS nakil_direct (
 );
 CREATE INDEX IF NOT EXISTS nakil_direct_sent ON nakil_direct(sender,recipient,id DESC);
 CREATE INDEX IF NOT EXISTS nakil_direct_received ON nakil_direct(recipient,sender,id DESC);
+-- Existing messages predate receipts. Only future messages start unread.
+ALTER TABLE nakil_direct ADD COLUMN IF NOT EXISTS unread boolean NOT NULL DEFAULT false;
+ALTER TABLE nakil_direct ALTER COLUMN unread SET DEFAULT true;
+CREATE INDEX IF NOT EXISTS nakil_direct_unread ON nakil_direct(recipient,sender) WHERE unread;
 COMMIT;
