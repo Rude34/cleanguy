@@ -264,3 +264,39 @@
     font-size: 12px;
   }
 }
+
+.nk .nk-finish {
+  flex-shrink: 0;
+  padding: 0 14px;
+  color: #a74000;
+  background: #fff3eb;
+  border: 1px solid #ffc69e;
+  border-radius: 12px;
+}
+.nk .nk-completed {
+  border-color: #94d3b2;
+  background: #f4fcf7;
+}
+.nk .nk-completed .nk-finish {
+  background: #13734a;
+  border-color: transparent;
+  color: white;
+  opacity: 1;
+}
+.nk .nk-completed .nk-route svg {
+  color: #13734a;
+}
+.nk .nk-receipt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #12613f;
+  font-size: 13px;
+  margin-top: 12px;
+  min-height: 30px;
+}
+.nk .nk-receipt button {
+  flex-shrink: 0;
+  text-decoration: underline;
+  padding-left: 10px;
+}

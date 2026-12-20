@@ -100,6 +100,75 @@ export async function run(
     if (!user) throw denied();
     author = user.id;
     if (action === 'me') return { name: user.name };
+    if (action === 'progress' || action === 'complete' || action === 'undo') {
+      const report = field(input.report);
+      if (!report || report.length > 100) throw new Problem('Rapor seçilmedi.');
+      if (action !== 'progress') {
+        const { source, target, sku, quantity } = input;
+        if (
+          ![source, target, sku].every(
+            (s) => typeof s === 'string' && s.length > 0 && s.length <= 1000,
+          ) ||
+          !Number.isSafeInteger(quantity) ||
+          Number(quantity) <= 0
+        )
+          throw new Problem('Geçersiz nakil.');
+        const args = [report, source, sku, quantity, target, author];
+        if (action === 'complete') {
+          // The report lock prevents a concurrent publish from changing the list mid-write.
+          const inserted = await db(
+            `WITH current_report AS (
+            SELECT data FROM nakil_snapshot WHERE data->>'loaded'=$1 FOR SHARE
+          )
+          INSERT INTO nakil_completions(report,source,sku,quantity,target,member_id)
+          SELECT $1,$2,$3,$4::bigint,$5,$6 FROM current_report r
+          WHERE EXISTS (
+            SELECT 1 FROM jsonb_each(coalesce(r.data->'alternatives','{}'::jsonb) || jsonb_build_object('all',r.data->'plans')) modes,
+            LATERAL jsonb_array_elements(modes.value) AS p(item)
+            WHERE item->>0=$2 AND item->>4=$3 AND (item->>2)::bigint=$4 AND item->>1=$5
+          )
+          ON CONFLICT DO NOTHING RETURNING target`,
+            args,
+          );
+          if (!inserted.length)
+            throw new Problem(
+              'Nakil zaten tamamlanmış veya liste değişmiş. Güncel durumu kontrol edin.',
+              409,
+            );
+        } else {
+          const deleted = await db(
+            `DELETE FROM nakil_completions
+            WHERE report=$1 AND source=$2 AND sku=$3 AND quantity=$4 AND target=$5 AND member_id=$6
+            AND EXISTS(SELECT 1 FROM nakil_snapshot WHERE data->>'loaded'=$1)
+            RETURNING target`,
+            args,
+          );
+          if (!deleted.length)
+            throw new Problem(
+              'Yalnızca kendi güncel kaydınızı geri alabilirsiniz.',
+              403,
+            );
+        }
+      }
+      const [row] = await db(
+        `WITH version AS (
+          SELECT count(*)::text || ':' || coalesce(max(change_id)::text,'') AS revision
+          FROM nakil_completions WHERE report=$1
+        )
+        SELECT revision, CASE WHEN revision IS DISTINCT FROM $3::text THEN coalesce((
+        SELECT jsonb_agg(jsonb_build_object('source',c.source,'sku',c.sku,'quantity',c.quantity,'target',c.target,
+          'name',m.name,'completed',c.completed_at,'mine',c.member_id=$2))
+        FROM nakil_completions c JOIN nakil_members m ON m.id=c.member_id WHERE c.report=$1
+      ),'[]'::jsonb) END AS completions FROM nakil_snapshot CROSS JOIN version WHERE data->>'loaded'=$1`,
+        [report, author, action === 'progress' ? field(input.revision) : null],
+      );
+      if (!row)
+        throw new Problem(
+          'Yeni ZLX paylaşıldı. Üstteki yenile düğmesine dokunun.',
+          409,
+        );
+      return row;
+    }
     if (action === 'stock') {
       const [row] = await db(
         'SELECT data,published_at AS published FROM nakil_snapshot',
@@ -185,7 +254,7 @@ export async function run(
     const contacts = await db(
       `WITH peers AS (
       SELECT id,name||' (@'||username||')' AS name FROM nakil_members WHERE active AND id IS DISTINCT FROM $1::uuid
-      UNION ALL SELECT NULL::uuid,'Depo sorumlusu' WHERE $1::uuid IS NOT NULL
+      UNION ALL SELECT NULL::uuid,'Nakil sorumlusu' WHERE $1::uuid IS NOT NULL
     ), activity AS (
       SELECT CASE WHEN sender IS NOT DISTINCT FROM $1 THEN recipient ELSE sender END AS peer,max(id) AS last_id,count(*) FILTER (WHERE recipient IS NOT DISTINCT FROM $1 AND (to_jsonb(d)->>'unread')::boolean)::int AS unread
       FROM nakil_direct d WHERE sender IS NOT DISTINCT FROM $1 OR recipient IS NOT DISTINCT FROM $1 GROUP BY 1
@@ -214,7 +283,7 @@ export async function run(
         [author, peer, id],
       );
     const entries = await db(
-      `SELECT d.id::text AS id,d.body,d.created_at,coalesce(m.name,'Depo sorumlusu') AS name,
+      `SELECT d.id::text AS id,d.body,d.created_at,coalesce(m.name,'Nakil sorumlusu') AS name,
       (to_jsonb(d)->>'unread')::boolean AS unread,d.sender IS NULL AS manager,d.sender IS NOT DISTINCT FROM $1::uuid AS mine
       FROM nakil_direct d LEFT JOIN nakil_members m ON m.id=d.sender
       WHERE ((d.sender IS NOT DISTINCT FROM $1 AND d.recipient IS NOT DISTINCT FROM $2::uuid)
@@ -247,7 +316,7 @@ export async function run(
       [author, id, personal],
     );
   const entries = await db(
-    `SELECT e.id::text AS id,e.body,e.created_at,coalesce(m.name,'Depo sorumlusu') AS name,e.author IS NULL AS manager,e.author IS NOT DISTINCT FROM $2::uuid AS mine
+    `SELECT e.id::text AS id,e.body,e.created_at,coalesce(m.name,'Nakil sorumlusu') AS name,e.author IS NULL AS manager,e.author IS NOT DISTINCT FROM $2::uuid AS mine
  FROM nakil_entries e LEFT JOIN nakil_members m ON m.id=e.author
  WHERE e.private=$1 AND (NOT e.private OR e.author=$2) AND ($3::bigint IS NULL OR e.id<$3)
  ORDER BY e.id DESC LIMIT 51`,

@@ -32,12 +32,15 @@ import {
 } from '@/lib/warehouse/nakil';
 import { request, SessionExpired } from './request';
 import './panel.css';
+import { CheckCircle2 } from 'lucide-react';
+import { useCompletions } from './useCompletions';
+import { taskKey } from '@/lib/warehouse/nakil';
 import Inbox from './Inbox';
 
 const menu = {
   stock: [MapPin, 'Adresler', 'Boş ve düşük stoklu adresler'],
   plans: [GitMerge, 'Birleştirme önerileri', 'Kaynak, hedef ve taşınacak adet'],
-  forum: [MessagesSquare, 'Nakil iletişim', 'Ekip ve depo sorumluları'],
+  forum: [MessagesSquare, 'Nakil iletişim', 'Ekip ve nakil sorumlusu'],
   notes: [NotebookPen, 'Not al', 'Sadece sana özel notlar'],
   members: [Users, 'Personel hesapları', 'Giriş oluştur ve erişimi yönet'],
 } as const;
@@ -56,7 +59,7 @@ function fields(event: FormEvent<HTMLFormElement>) {
 }
 
 export default function Panel({ admin = false }: { admin?: boolean }) {
-  const [user, setUser] = useState(admin ? 'Depo sorumlusu' : '');
+  const [user, setUser] = useState(admin ? 'Nakil sorumlusu' : '');
   const [page, setPage] = useState<Page | null>(null);
   const [result, setResult] = useState<Result>({});
   const [busy, setBusy] = useState(!admin);
@@ -162,7 +165,7 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
                 <PackageOpen />
               </i>
               <h1>Nakil ekibi</h1>
-              <p>Depo sorumlusunun verdiği bilgilerle giriş yap.</p>
+              <p>Nakil sorumlusunun verdiği bilgilerle giriş yap.</p>
               <Credentials />
               <button className="nk-primary">
                 Giriş yap <ArrowRight size={18} />
@@ -357,7 +360,11 @@ export default function Panel({ admin = false }: { admin?: boolean }) {
             )}
             {(page === 'plans' || page === 'stock') &&
               (result.data ? (
-                <Stock data={result.data} plans={page === 'plans'} />
+                <Stock
+                  key={result.data.loaded}
+                  data={result.data}
+                  plans={page === 'plans'}
+                />
               ) : (
                 !busy && !error && <p>Henüz ZLX listesi paylaşılmadı.</p>
               ))}
@@ -409,6 +416,10 @@ function Password({ create }: { create: boolean }) {
   );
 }
 function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
+  const { done, pending, mark, warning, error } = useCompletions(
+    data.loaded,
+    plans,
+  );
   const [low, setLow] = useState(false);
   const [floor, setFloor] = useState('');
   const [rack, setRack] = useState('');
@@ -520,33 +531,92 @@ function Stock({ data, plans }: { data: Snapshot; plans: boolean }) {
         {visible.length.toLocaleString('tr-TR')} sonuç ·{' '}
         {plans ? 'Hedef kapasitesini kontrol et.' : 'Adresi sahada kontrol et.'}
       </p>
-      {visible.slice(0, limit).map((r, i) =>
-        r.length === 2 ? (
+      {plans && (
+        <>
+          {warning ? (
+            <p role="alert" className="nk-error">
+              Durumlar güncel olmayabilir. {warning}
+            </p>
+          ) : !done ? (
+            <p role="status">Tamamlanan nakiller kontrol ediliyor…</p>
+          ) : (
+            <p role="status">
+              Yapıldı ·{' '}
+              {
+                visible.filter(
+                  (r) => r.length === 6 && done.has(taskKey(r[0], r[4], r[2])),
+                ).length
+              }{' '}
+              / {visible.length}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="nk-error">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+      {visible.slice(0, limit).map((r, i) => {
+        const key = r.length === 6 ? taskKey(r[0], r[4], r[2]) : '';
+        const completion = done?.get(key);
+        return r.length === 2 ? (
           <article key={i} className="nk-card nk-row">
             <h2>{r[0]}</h2>
             <em>{floorOf(r[0])}</em>
             <strong>{r[1] ? r[1] + ' adet' : 'Boş'}</strong>
           </article>
         ) : (
-          <article key={i} className="nk-card">
-            <em>{r[4]}</em>
+          <article
+            key={i}
+            className={'nk-card' + (completion ? ' nk-completed' : '')}
+          >
+            <div className="nk-row">
+              <em>{r[4]}</em>
+              <button
+                className="nk-finish"
+                disabled={!done || !!pending || !!warning || !!completion}
+                onClick={() => void mark(r)}
+              >
+                <CheckCircle2 size={18} />
+                {pending === key ? 'Kaydediliyor…' : 'Yapıldı'}
+              </button>
+            </div>
             <h2>{r[5]}</h2>
             <div className="nk-route">
               <span>
                 <em>Kaynak</em>
                 {r[0]}
-                <em>{r[2]} adet taşı</em>
+                <em>
+                  {r[2]} adet{completion ? ' taşındı' : ' taşı'}
+                </em>
               </span>
               <ArrowRight size={18} />
               <span>
-                <em>Hedef</em>
-                {r[1]}
-                <em>{r[3]} adet var</em>
+                <em>{completion ? 'Gerçek hedef' : 'Hedef'}</em>
+                {completion?.target ?? r[1]}
+                {!completion && <em>{r[3]} adet var</em>}
               </span>
             </div>
+            {completion && (
+              <div className="nk-receipt">
+                <span>
+                  {completion.name} · {date(completion.completed)}
+                </span>
+                {completion.mine && (
+                  <button
+                    disabled={!!pending || !!warning}
+                    onClick={() => void mark(r, completion)}
+                  >
+                    Geri al
+                  </button>
+                )}
+              </div>
+            )}
           </article>
-        ),
-      )}
+        );
+      })}
+
       {visible.length > limit && (
         <button className="nk-primary" onClick={() => setLimit(limit + 30)}>
           Daha fazla göster

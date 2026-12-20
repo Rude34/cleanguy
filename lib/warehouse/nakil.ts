@@ -25,7 +25,22 @@ export type Entry = {
   mine: boolean;
   unread?: boolean;
 };
+export type Completion = {
+  source: string;
+  sku: string;
+  quantity: number;
+  target: string;
+  name: string;
+  completed: string;
+  mine: boolean;
+};
+export function taskKey(source: string, sku: string, quantity: number) {
+  return JSON.stringify([source, sku, quantity]);
+}
 export type Result = {
+  completions?: Completion[];
+  revision?: string;
+
   name?: string;
   members?: Member[];
   entries?: Entry[];

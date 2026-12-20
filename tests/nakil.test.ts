@@ -26,6 +26,12 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   const migration = readFileSync('migrations/nakil.sql', 'utf8');
   await pg.exec(migration);
   await pg.exec(migration);
+  const completionSql = readFileSync(
+    'migrations/nakil-completions.sql',
+    'utf8',
+  );
+  await pg.exec(completionSql);
+  await pg.exec(completionSql);
   const directSql = readFileSync('migrations/nakil-direct.sql', 'utf8');
   await pg.exec(directSql);
   await pg.exec(directSql);
@@ -61,6 +67,48 @@ test('nakil: yetki, kişisel notlar, ortak mesajlar, stok ve oturum iptali', asy
   const report = (await call(b, 'stock')).data!;
   assert.ok(validSnapshot(report));
   assert.deepEqual(report, data);
+  const task = {
+    report: data.loaded,
+    source: '0F1-10',
+    target: 'DZC-1-20',
+    sku: 'SKU',
+    quantity: 2,
+  };
+  await assert.rejects(call('', 'complete', task), { status: 401 });
+  await assert.rejects(call(b, 'complete', { ...task, target: 'Unknown' }), {
+    status: 409,
+  });
+  const first = await call(a, 'complete', task);
+  assert.equal(first.completions![0].mine, true);
+  assert.ok(first.revision);
+  assert.equal(
+    (await call(a, 'progress', { ...task, revision: first.revision }))
+      .completions,
+    null,
+  );
+  const other = (await call(b, 'progress', task)).completions!;
+  assert.equal(other[0].name, 'Ali');
+  assert.equal(other[0].mine, false);
+  await assert.rejects(call(b, 'undo', task), { status: 403 });
+  await assert.rejects(call(b, 'complete', task), { status: 409 });
+  const alternatives = { rack: [['0F1-10', '0F1-11', 2, 5, 'SKU', 'Ürün']] };
+  await call('admin', 'publish', { data: { ...data, alternatives } });
+  const alternate = { ...task, target: '0F1-11' };
+  await assert.rejects(call(b, 'complete', alternate), { status: 409 });
+  assert.deepEqual((await call(a, 'undo', task)).completions, []);
+  assert.equal(
+    (await call(b, 'complete', alternate)).completions![0].target,
+    alternate.target,
+  );
+  const loaded = new Date(Date.parse(data.loaded) + 1000).toISOString();
+  await call('admin', 'publish', { data: { ...data, loaded } });
+  await assert.rejects(call(a, 'progress', task), { status: 409 });
+  await assert.rejects(call(a, 'complete', task), { status: 409 });
+  assert.deepEqual(
+    (await call(a, 'progress', { report: loaded })).completions,
+    [],
+  );
+
   const { entries } = await call(a, 'notes', { body: 'kişisel' });
   assert.deepEqual(
     (await call(b, 'notes', { id: entries![0].id })).entries,
